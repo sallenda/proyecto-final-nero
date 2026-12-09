@@ -1,5 +1,21 @@
 # iPre_nero
 
+> **Proyecto final Nero:** avances traídos desde la tarea anterior (repo `Tarea_nero`).
+>
+> - Brazo en simulación moviéndose con ROS 2: [`docs/Parte1_arquitectura_ROS2.md`](docs/Parte1_arquitectura_ROS2.md)
+>   — `ros2 launch nero_ctrl nero_sim_ik.launch.py demo:=true`
+> - Cubo sobre la cinta + intercepción: [`docs/Parte2_cinta_intercepcion.md`](docs/Parte2_cinta_intercepcion.md)
+>   — `ros2 launch nero_ctrl parte2.launch.py`
+> - Cerrar la pinza y recoger el cubo: [`docs/Parte3_agarrar_cubo.md`](docs/Parte3_agarrar_cubo.md)
+>   — `ros2 launch nero_ctrl parte3.launch.py`
+> - Sensor ultrasónico (Arduino): `ros2 launch nero_ctrl nero_sim_ik_depth.launch.py`.
+>   `cube_from_distance` pasa la distancia (`depth_sensor/distance_cm`) a la posición del centro
+>   del cubo (`cube/pose`) sumando media arista (`cube_size`, 5 cm por defecto).
+>   Para que el interceptor use el sensor en vez de la posición del simulador:
+>   `ros2 launch nero_ctrl parte2.launch.py sensor:=true`.
+>   **La posición y dirección del sensor (`sensor_xyz`, `sensor_dir`) son provisorias: hay que medirlas.**
+> - Comandos para grabar los videos: [`docs/Comandos_video.md`](docs/Comandos_video.md)
+
 
 ## Quick Start
 

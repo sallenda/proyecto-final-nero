@@ -33,6 +33,10 @@ setup(
             'controller_node = nero_ctrl.controller_node:main',
 			'ik_node = nero_ctrl.IK_node:main',
 			'calibration_node = nero_ctrl.calibration_module:main',
+			'parte1_demo = nero_ctrl.parte1_demo:main',
+			'interceptor_node = nero_ctrl.interceptor_node:main',
+			'depth_sensor = nero_ctrl.depth_sensor_node:main',
+			'cube_from_distance = nero_ctrl.cube_from_distance_node:main',
 		],
 	},
 )
