@@ -1,4 +1,9 @@
+import os
+from glob import glob
+
 from setuptools import find_packages, setup
+
+"""Set up the ai_vision ROS 2 package."""
 
 package_name = 'ai_vision'
 
@@ -10,8 +15,9 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        (os.path.join('share', package_name, 'models'), glob('models/*')),
     ],
-    install_requires=['setuptools'],
+    install_requires=['setuptools', 'ultralytics'],
     zip_safe=True,
     maintainer='mikson16',
     maintainer_email='jquimi@uc.cl',
@@ -24,6 +30,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'yolo_node = ai_vision.yolo_node:main',
         ],
     },
 )
