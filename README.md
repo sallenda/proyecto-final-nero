@@ -16,6 +16,38 @@
 >   **La posición y dirección del sensor (`sensor_xyz`, `sensor_dir`) son provisorias: hay que medirlas.**
 > - Comandos para grabar los videos: [`docs/Comandos_video.md`](docs/Comandos_video.md)
 
+## Entorno para la simulación (MuJoCo)
+
+`mujoco` no viene con ROS 2 Jazzy: se instala en un entorno virtual aparte (`~/mujoco_env`).
+`numpy` y `pyserial` se usan los del sistema (`python3-numpy`, `python3-serial`).
+
+Crear el entorno (una sola vez):
+
+```bash
+python3 -m venv ~/mujoco_env
+~/mujoco_env/bin/pip install mujoco
+```
+
+En cada terminal donde se vaya a compilar o correr la simulación (incluidas las que usan
+`ros2 topic`):
+
+```bash
+cd <raíz de este workspace>
+source /opt/ros/jazzy/setup.bash
+source ~/mujoco_env/bin/activate
+export PYGLFW_LIBRARY_VARIANT=x11          # visor de MuJoCo con X11
+export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
+colcon build                               # solo la primera vez o tras cambios
+source install/setup.bash
+```
+
+Los nodos de ROS se ejecutan con el `python3` del sistema; la línea `PYTHONPATH` es la que les
+permite importar `mujoco` desde el entorno virtual.
+
+El modelo que usan `ik_node` y `interceptor_node` (`/model_path`) se instala con `nero_ctrl`
+(`src/models_for_simulation/agilex_nero`). Para usar otro: `export NERO_SCENE_XML=/ruta/scene.xml`
+o el parámetro `model_path` de `main_node`.
+
 
 ## Quick Start
 
