@@ -16,6 +16,10 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'models'), glob('models/*')),
+        (
+            os.path.join('share', package_name, 'launch'),
+            glob(os.path.join('launch', '*.launch.py')),
+        ),
     ],
     install_requires=['setuptools', 'ultralytics'],
     zip_safe=True,
@@ -30,6 +34,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'web_cam_node = ai_vision.web_cam_node:main',
+            'real_sense_node = ai_vision.real_sense_node:main',
             'yolo_node = ai_vision.yolo_node:main',
             'geometry_node = ai_vision.geometry_node:main',
         ],
