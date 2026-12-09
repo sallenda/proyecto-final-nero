@@ -6,6 +6,26 @@ from setuptools import find_packages, setup
 """Set up the ai_vision ROS 2 package."""
 
 package_name = 'ai_vision'
+model_data_files = []
+setup_dir = os.path.dirname(os.path.abspath(__file__))
+for model_dir, subdirs, filenames in os.walk(
+    os.path.join(setup_dir, 'models')
+):
+    subdirs[:] = [dirname for dirname in subdirs if dirname != '__pycache__']
+    filenames = [
+        filename for filename in filenames if not filename.endswith('.pyc')
+    ]
+    if filenames:
+        relative_model_dir = os.path.relpath(model_dir, setup_dir)
+        model_data_files.append(
+            (
+                os.path.join('share', package_name, relative_model_dir),
+                [
+                    os.path.join(model_dir, filename)
+                    for filename in filenames
+                ],
+            )
+        )
 
 setup(
     name=package_name,
@@ -15,13 +35,12 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        (os.path.join('share', package_name, 'models'), glob('models/*')),
         (
             os.path.join('share', package_name, 'launch'),
             glob(os.path.join('launch', '*.launch.py')),
         ),
-    ],
-    install_requires=['setuptools', 'ultralytics'],
+    ] + model_data_files,
+    install_requires=['setuptools', 'ultralytics', 'ncnn'],
     zip_safe=True,
     maintainer='mikson16',
     maintainer_email='jquimi@uc.cl',

@@ -17,6 +17,38 @@ from sensor_msgs.msg import Image
 from ultralytics import YOLO
 
 
+def _validate_model_path(model_path):
+    if os.path.isfile(model_path):
+        if not model_path.lower().endswith('.pt'):
+            raise ValueError(
+                'Model files must use .pt; NCNN models must be supplied '
+                'as their exported directory.'
+            )
+        return 'PyTorch'
+
+    if os.path.isdir(model_path):
+        required_files = (
+            'model.ncnn.param',
+            'model.ncnn.bin',
+            'metadata.yaml',
+        )
+        missing_files = [
+            filename
+            for filename in required_files
+            if not os.path.isfile(os.path.join(model_path, filename))
+        ]
+        if missing_files:
+            raise FileNotFoundError(
+                f"NCNN model directory '{model_path}' is missing: "
+                f'{", ".join(missing_files)}.'
+            )
+        return 'NCNN'
+
+    raise FileNotFoundError(
+        f"YOLO model path '{model_path}' does not exist."
+    )
+
+
 class YoloNode(Node):
     """Subscribe to camera images and publish the open-hand bounding-box center."""
 
@@ -27,16 +59,12 @@ class YoloNode(Node):
         default_model_path = os.path.join(
             get_package_share_directory('ai_vision'),
             'models',
-            'open_hand_yolov8n.pt',
+            'open_hand_yolov8n_ncnn_model',
+            'best_ncnn_model',
         )
         self.declare_parameter('model_path', default_model_path)
         model_path = self.get_parameter('model_path').value
-        if not os.path.isfile(model_path):
-            raise FileNotFoundError(
-                f"YOLO weights not found at '{model_path}'. Place "
-                'open_hand_yolov8n.pt in the ai_vision package models '
-                'directory.'
-            )
+        model_format = _validate_model_path(model_path)
 
         self.model = YOLO(model_path)
         model_names = self.model.names
@@ -73,7 +101,7 @@ class YoloNode(Node):
         )
 
         self.get_logger().info(
-            f"YOLO node started with model '{model_path}'."
+            f"YOLO node started with {model_format} model '{model_path}'."
         )
 
     def image_callback(self, msg: Image):
