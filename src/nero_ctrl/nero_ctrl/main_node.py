@@ -2,6 +2,7 @@
 import rclpy
 import os
 import numpy as np
+from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import String, Bool, Int8, Float64MultiArray
@@ -18,7 +19,7 @@ class MainNode(Node):
         # atributes
         self.timer_pr = 0.01 # 100Hz
         self.start_sent = False
-        self.model_path = os.path.expanduser('~/Projects/iPre_nero/src/models_for_simulation/agilex_nero/scene.xml')
+        self.model_path = self.resolve_model_path()
         model_path_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         input_obj_qos = QoSProfile(depth=10)
         
@@ -53,6 +54,32 @@ class MainNode(Node):
 
         self.subscription_can = self.create_subscription(Bool, 'can_ready', self.can_ready_callback, model_path_qos)
         
+    def resolve_model_path(self):
+        """Modelo MuJoCo para la IK (/model_path), en este orden:
+        1. parametro ROS 'model_path'
+        2. variable de entorno NERO_SCENE_XML
+        3. models/agilex_nero/scene.xml instalado en el share de nero_ctrl
+           (copia de src/models_for_simulation, ver setup.py)
+        """
+        param = str(self.declare_parameter('model_path', '').value)
+        env = os.environ.get('NERO_SCENE_XML', '')
+        if param:
+            path, source = param, "parametro 'model_path'"
+        elif env:
+            path, source = env, 'NERO_SCENE_XML'
+        else:
+            path = os.path.join(get_package_share_directory('nero_ctrl'),
+                                'models', 'agilex_nero', 'scene.xml')
+            source = 'share de nero_ctrl'
+        path = os.path.abspath(os.path.expanduser(path))
+        if os.path.isfile(path):
+            self.get_logger().info(f'Modelo para la IK ({source}): {path}')
+        else:
+            self.get_logger().error(
+                f'No existe el modelo para la IK ({source}): {path}. '
+                "Usa el parametro 'model_path' o la variable NERO_SCENE_XML.")
+        return path
+
     # callbacks
     def publish_start_once(self):
         if self.start_sent:
