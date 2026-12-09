@@ -4,6 +4,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 
+import cv2
+
 from cv_bridge import CvBridge
 
 from geometry_msgs.msg import PointStamped
@@ -65,6 +67,13 @@ class YoloNode(Node):
         self.declare_parameter('model_path', default_model_path)
         model_path = self.get_parameter('model_path').value
         model_format = _validate_model_path(model_path)
+        self.declare_parameter('display_image', False)
+        self.display_image = self.get_parameter('display_image').value
+        if self.display_image and not os.environ.get('DISPLAY'):
+            self.get_logger().warning(
+                'DISPLAY is unset; skipping the YOLO preview window.'
+            )
+            self.display_image = False
 
         self.model = YOLO(model_path)
         model_names = self.model.names
@@ -112,6 +121,7 @@ class YoloNode(Node):
         center_x = -1.0
         center_y = -1.0
         highest_confidence = -1.0
+        selected_box = None
 
         for result in results:
             if result.boxes is None:
@@ -122,10 +132,37 @@ class YoloNode(Node):
 
                 confidence = float(box.conf[0].item())
                 if confidence > highest_confidence:
-                    x1, y1, x2, y2 = box.xyxy[0].tolist()
+                    selected_box = tuple(
+                        int(coordinate)
+                        for coordinate in box.xyxy[0].tolist()
+                    )
+                    x1, y1, x2, y2 = selected_box
                     center_x = (x1 + x2) / 2.0
                     center_y = (y1 + y2) / 2.0
                     highest_confidence = confidence
+
+        if self.display_image:
+            display_frame = image.copy()
+            if selected_box is not None:
+                x1, y1, x2, y2 = selected_box
+                cv2.rectangle(
+                    display_frame,
+                    (x1, y1),
+                    (x2, y2),
+                    (0, 255, 0),
+                    2,
+                )
+                cv2.putText(
+                    display_frame,
+                    f'open_hand {highest_confidence:.2f}',
+                    (x1, max(y1 - 10, 20)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6,
+                    (0, 255, 0),
+                    2,
+                )
+            cv2.imshow('YOLO - open_hand', display_frame)
+            cv2.waitKey(1)
 
         point_msg = PointStamped()
         point_msg.header = msg.header
@@ -147,8 +184,12 @@ def main(args=None):
     finally:
         if node is not None:
             node.destroy_node()
+            if node.display_image:
+                cv2.destroyAllWindows()
         rclpy.shutdown()
 
 
 if __name__ == '__main__':
     main()
+
+# To launch yolo with display window DISPLAY=:0 ros2 launch ai_vision yolo_webcam_test.launch.py

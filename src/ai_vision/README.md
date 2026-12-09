@@ -59,15 +59,20 @@ coordenadas XYZ; cada camara necesita su propia lista de pixeles.
 
 ## 5. Preparar los nodos y modelos
 
-- [ ] Guardar los pesos YOLO como
-  `src/ai_vision/models/open_hand_yolov8n.pt`.
-- [ ] Confirmar que los pesos contienen una clase llamada exactamente
-  `open_hand` e instalar `ultralytics` en el entorno ROS.
+- [ ] Guardar la exportacion NCNN en
+  `src/ai_vision/models/open_hand_yolov8n_ncnn_model/best_ncnn_model/`.
+- [ ] Confirmar que el modelo contiene una clase llamada exactamente
+  `open_hand` e instalar `ultralytics` y `ncnn` en el entorno ROS.
 - [ ] Guardar el modelo MediaPipe requerido por `real_sense_node.py` en
   `~/models/hand_landmarker.task`.
 - [ ] Configurar el indice correcto de la webcam (`camera_index`).
-- [ ] Para ver la imagen capturada durante una prueba, ejecutar
-  `ros2 run ai_vision web_cam_node --ros-args -p display_image:=true`.
+- [ ] Probar solo webcam y YOLO con vista del bounding box:
+  `ros2 launch ai_vision yolo_webcam_test.launch.py`.
+- [ ] Si la webcam tiene otro indice, pasar `camera_index:=<indice>` al launch.
+- [ ] El launch usa el `DISPLAY` actual o `:0` si no esta definido; si la
+  pantalla es otra, pasar `display:=<display>`.
+- [ ] Para usar pesos `.pt` u otra ubicacion, pasar `model_path:=<ruta>` al
+  launch de prueba.
 - [ ] Lanzar RealSense con profundidad alineada al color
   (`align_depth.enable:=true`).
 - [ ] Confirmar que estan activos los nodos de webcam, YOLO y RealSense, y que
