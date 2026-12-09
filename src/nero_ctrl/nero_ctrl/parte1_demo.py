@@ -67,6 +67,12 @@ class Parte1Demo(Node):
         self.timeout = float(self.declare_parameter('timeout', 12.0).value)
         self.settle_vel = float(self.declare_parameter('settle_vel', 0.02).value)
         self.settle_time = float(self.declare_parameter('settle_time', 0.8).value)
+        # Modo ik: un waypoint cuenta como alcanzado solo si el pinch_site queda a menos
+        # de reach_tol (m) del objetivo; si el brazo se detiene lejos se informa "NO alcanzado".
+        self.reach_tol = float(self.declare_parameter('reach_tol', 0.02).value)
+        # Modo ik: ancho de la pinza (m) que se pide junto a cada objetivo cartesiano
+        # (main_node exige [x, y, z, roll, pitch, yaw, gripper]).
+        self.gripper = float(self.declare_parameter('gripper', 0.05).value)
         if self.mode not in ('ik', 'joint'):
             raise ValueError("El parametro 'mode' debe ser 'ik' o 'joint'")
 
@@ -160,6 +166,13 @@ class Parte1Demo(Node):
         if self.mode == 'ik' and self.pinch_pos is not None:
             target = np.array(self.waypoints[self.idx][0])
             err = float(np.linalg.norm(target - self.pinch_pos)) * 1000.0
+            if settled and err > self.reach_tol * 1000.0:
+                # Brazo quieto pero lejos del objetivo (p. ej. objetivo rechazado o IK sin converger).
+                self.get_logger().warn(
+                    f'[{self.idx + 1}/{len(self.waypoints)}] NO alcanzado: pinch_site = '
+                    f'{np.round(self.pinch_pos, 3).tolist()}  (error {err:.1f} mm '
+                    f'> tolerancia {self.reach_tol * 1000:.0f} mm)')
+                return
             self.get_logger().info(
                 f'[{self.idx + 1}/{len(self.waypoints)}] {tag}: pinch_site = '
                 f'{np.round(self.pinch_pos, 3).tolist()}  (error {err:.1f} mm)')
@@ -181,7 +194,10 @@ class Parte1Demo(Node):
         if self.mode == 'ik':
             (x, y, z), (r, p, yw) = wp
             msg = Float64MultiArray()
-            msg.data = [float(x), float(y), float(z), float(r), float(p), float(yw)]
+            # main_node espera [x, y, z, roll, pitch, yaw, gripper] con los angulos en GRADOS
+            # (los pasa a radianes antes de reenviarlos a ik_node por /obj_point).
+            msg.data = [float(x), float(y), float(z),
+                        math.degrees(r), math.degrees(p), math.degrees(yw), self.gripper]
             self.target_pub.publish(msg)
             self._publish_marker(x, y, z)
             self.get_logger().info(

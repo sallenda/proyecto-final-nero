@@ -200,7 +200,9 @@ class InterceptorNode(Node):
             return
         self.t_last_cmd = now
         msg = Float64MultiArray()
-        msg.data = [float(xyz[0]), float(xyz[1]), float(xyz[2])] + [float(a) for a in self.rpy]
+        # main_node espera [x, y, z, roll, pitch, yaw, gripper] con los angulos en GRADOS.
+        msg.data = ([float(xyz[0]), float(xyz[1]), float(xyz[2])]
+                    + [math.degrees(a) for a in self.rpy] + [float(self.cmd_width)])
         self.target_pub.publish(msg)
 
     def _track(self, xyz):
