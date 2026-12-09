@@ -21,7 +21,7 @@ for model_dir, subdirs, filenames in os.walk(
             (
                 os.path.join('share', package_name, relative_model_dir),
                 [
-                    os.path.join(model_dir, filename)
+                    os.path.join(relative_model_dir, filename)
                     for filename in filenames
                 ],
             )
