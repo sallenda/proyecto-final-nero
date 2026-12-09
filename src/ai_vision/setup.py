@@ -31,6 +31,7 @@ setup(
     entry_points={
         'console_scripts': [
             'yolo_node = ai_vision.yolo_node:main',
+            'geometry_node = ai_vision.geometry_node:main',
         ],
     },
 )

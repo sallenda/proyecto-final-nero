@@ -3,6 +3,7 @@
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
+from std_msgs.msg import Header
 import cv2
 from cv_bridge import CvBridge
 from threading import Thread
@@ -13,6 +14,8 @@ class WebCamNode(Node):
         super().__init__('web_cam_node')
         self.declare_parameter('camera_index', 0)
         self.camera_index = self.get_parameter('camera_index').value
+        self.declare_parameter('frame_id', 'web_cam_optical_frame')
+        self.frame_id = self.get_parameter('frame_id').value
 
         self.publisher_ = self.create_publisher(Image, 'camera/image', 10)
         self.bridge = CvBridge()
@@ -36,7 +39,14 @@ class WebCamNode(Node):
                 break
 
             # Convert the frame to ROS Image message
-            ros_image = self.bridge.cv2_to_imgmsg(frame, encoding='bgr8')
+            header = Header()
+            header.stamp = self.get_clock().now().to_msg()
+            header.frame_id = self.frame_id
+            ros_image = self.bridge.cv2_to_imgmsg(
+                frame,
+                encoding='bgr8',
+                header=header,
+            )
             self.publisher_.publish(ros_image)
 
         cap.release()

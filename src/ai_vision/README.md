@@ -1,0 +1,82 @@
+# Checklist para habilitar las camaras
+
+## 1. Definir el marco base
+
+- [ ] Fijar el origen fisico de `base_link`.
+- [ ] Definir `X` e `Y` sobre la base y `Z` como altura positiva.
+- [ ] Usar metros para todas las coordenadas reales.
+- [ ] Mantener ambas camaras fijas despues de calibrar.
+- [ ] Anotar la resolucion y el enfoque utilizados por cada camara.
+
+## 2. Medir correspondencias para DLT
+
+El `geometry_node.py` actual calcula una matriz de proyeccion para **cada
+camara**. Completar estos cuatro arreglos en ese archivo:
+
+- [ ] `WEBCAM_IMAGE_POINTS_PX`: puntos `[u, v]` medidos en la imagen de la
+  webcam.
+- [ ] `WEBCAM_WORLD_POINTS_BASE_M`: coordenadas `[x, y, z]` de esos puntos en
+  `base_link`.
+- [ ] `REALSENSE_IMAGE_POINTS_PX`: puntos `[u, v]` medidos en la imagen de
+  color de RealSense.
+- [ ] `REALSENSE_WORLD_POINTS_BASE_M`: coordenadas `[x, y, z]` correspondientes
+  en `base_link`.
+- [ ] Mantener el mismo orden dentro de cada pareja de arreglos: la fila `i`
+  de pixeles debe ser el mismo punto fisico que la fila `i` de coordenadas
+  reales.
+- [ ] Usar al menos **6 pares no coplanares por camara**; se recomiendan mas,
+  distribuidos en el volumen de trabajo y a distintas alturas.
+- [ ] Verificar que las coordenadas reales no esten todas en un mismo plano.
+  Con puntos coplanares no se puede estimar una proyeccion 3D completa.
+- [ ] Tomar los pixeles en la misma resolucion e imagen que procesa cada nodo:
+  no redimensionar ni recortar solo los puntos de calibracion.
+
+Si ambas camaras ven los mismos puntos de referencia, se pueden reutilizar las
+coordenadas XYZ; cada camara necesita su propia lista de pixeles.
+
+## 3. Revisar la calidad de la calibracion
+
+- [ ] Al iniciar `geometry_node`, revisar en el log las matrices DLT y el error
+  RMS en pixeles de ambas camaras.
+- [ ] Si el RMS es alto, revisar el orden de las correspondencias, las medidas
+  XYZ y los pixeles marcados.
+- [ ] La DLT supone una camara pinhole. Las imagenes actuales no se
+  desdistorsionan; la distorsion del lente puede aumentar el error, sobre todo
+  cerca de los bordes.
+- [ ] Repetir la calibracion si cambia la posicion, resolucion o enfoque de
+  alguna camara.
+
+## 4. Asegurar que ambas detecciones representan el mismo punto
+
+- [ ] Confirmar que la deteccion de la webcam y la de RealSense corresponden a
+  la misma mano/objeto y a instantes cercanos.
+- [ ] Tener en cuenta que actualmente YOLO publica el centro del bounding box,
+  mientras RealSense usa el landmark 9 de MediaPipe. No son necesariamente el
+  mismo punto fisico; para mayor precision, usar una caracteristica comun.
+- [ ] Mantener timestamps validos en ambas entradas. `web_cam_node.py` asigna
+  timestamp a la imagen y `geometry_node.py` sincroniza con `sync_slop` (0.05 s
+  por defecto).
+
+## 5. Preparar los nodos y modelos
+
+- [ ] Guardar los pesos YOLO como
+  `src/ai_vision/models/open_hand_yolov8n.pt`.
+- [ ] Confirmar que los pesos contienen una clase llamada exactamente
+  `open_hand` e instalar `ultralytics` en el entorno ROS.
+- [ ] Guardar el modelo MediaPipe requerido por `real_sense_node.py` en
+  `~/models/hand_landmarker.task`.
+- [ ] Configurar el indice correcto de la webcam (`camera_index`).
+- [ ] Lanzar RealSense con profundidad alineada al color
+  (`align_depth.enable:=true`).
+- [ ] Confirmar que estan activos los nodos de webcam, YOLO y RealSense, y que
+  publican en los topicos esperados por `geometry_node.py`.
+
+## 6. Compilar y comprobar la salida
+
+- [ ] Confirmar que ningun valor de calibracion siga en `None`; el nodo se
+  detiene si falta alguno.
+- [ ] Compilar: `colcon build --packages-select ai_vision`.
+- [ ] Cargar el workspace: `source install/setup.bash`.
+- [ ] Ejecutar `ros2 run ai_vision geometry_node`.
+- [ ] Revisar `/object/position` (`geometry_msgs/PointStamped`); por defecto el
+  marco de salida es `base_link`.
