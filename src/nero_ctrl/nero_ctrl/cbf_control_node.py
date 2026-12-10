@@ -67,6 +67,18 @@ class CBFControlNode(Node):
         self.gripper_width = float(dp('gripper_width', 0.03).value)   # = gripper_open del interceptor
         self.startup_delay = float(dp('startup_delay', 4.0).value)   # s tras el primer feedback
 
+        # Tarea 2.2 (sweep=True): el objetivo nominal recorre la cinta en sentido contrario
+        # al cubo. Con sweep=False el comportamiento es exactamente el de la Tarea 2.1.
+        self.sweep = bool(dp('sweep', False).value)
+        self.arm_speed = float(dp('arm_speed', 0.04).value)        # m/s, tramo contra el cubo
+        self.return_speed = float(dp('return_speed', 0.15).value)  # m/s, vuelta al inicio
+        self.half_travel = float(dp('half_travel', 0.20).value)    # recorrido +-(m) desde hover
+        self.belt_yaw = float(dp('belt_yaw', math.pi / 2).value)   # = cinta_yaw del simulador
+        self.cube_dir = 1.0 if float(dp('cube_dir', -1.0).value) >= 0 else -1.0
+        self.sync_cube = bool(dp('sync_cube', True).value)   # partir cuando el cubo viene
+        self.min_gap = float(dp('min_gap', 0.30).value)      # m: cubo al menos asi de lejos
+        self.max_lead = float(dp('max_lead', 0.05).value)    # m que el objetivo adelanta a la pinza
+
         self.dt = 1.0 / self.rate
         self.R_target = rpy_to_matrix(self.rpy)
         self.cube_radius = 0.5 * self.cube_size * math.sqrt(3.0)   # esfera que envuelve al cubo
@@ -105,6 +117,15 @@ class CBFControlNode(Node):
         self.pass_active = 0
         self.pass_crossed = False
 
+        # estado del barrido (Tarea 2.2). s in [0, 2*half_travel] avanza en el sentido
+        # self.arm_dir = -cube_dir * eje de la cinta; s = 0 es el extremo de partida.
+        belt_u = np.array([math.cos(self.belt_yaw), math.sin(self.belt_yaw), 0.0])
+        self.arm_dir = -self.cube_dir * belt_u
+        self.sweep_len = 2.0 * self.half_travel
+        self.sweep_phase = 'inicio'      # inicio -> barrido -> final -> vuelta -> inicio ...
+        self.sweep_s = 0.0
+        self.sweep_resets = 0
+
         self.create_timer(self.dt, self._tick)
         self.get_logger().info(
             f'cbf_control_node: use_cbf={self.use_cbf}, alpha={self.alpha}, margin={self.margin}, '
@@ -115,7 +136,59 @@ class CBFControlNode(Node):
     def target(self, t):
         """Objetivo del controlador nominal en t [s] desde que parte el lazo: (xyz, R).
         Tarea 2.1: punto fijo sobre la cinta. Tarea 2.2: trayectoria a lo largo de la cinta."""
-        return self.hover, self.R_target
+        if not self.sweep:
+            return self.hover, self.R_target
+        return self._sweep_point(self.sweep_s), self.R_target
+
+    # ------------------------------------------------------------------ barrido (T2.2)
+    def _sweep_point(self, s):
+        return self.hover + self.arm_dir * (s - self.half_travel)
+
+    def _cube_coming(self, pinch):
+        """True si el cubo avanza hacia el brazo y todavia esta a mas de min_gap (a lo
+        largo de la cinta). Si ya esta mas cerca, se espera a la pasada siguiente: asi el
+        cruce ocurre a mitad del recorrido y no justo al partir."""
+        fit = self.est.fit()
+        if fit is None:
+            return False
+        v_world = self.base_R @ fit[2]
+        gap = float((self._to_world(fit[1]) - pinch) @ self.arm_dir)
+        return float(v_world @ -self.arm_dir) > 0.01 and gap > self.min_gap
+
+    def _update_sweep(self, now):
+        """Avanza la maquina de estados del barrido un tick. Llamar antes de target()."""
+        if not self.sweep:
+            return
+        pinch = self.cbf._kinematics(self.q_cmd)[0][0]
+        # Avance de la pinza a lo largo del recorrido (coordenada s medida).
+        s_pinch = float((pinch - self._sweep_point(0.0)) @ self.arm_dir)
+        phase = self.sweep_phase
+        if phase == 'inicio':
+            self.sweep_s = 0.0
+            arrived = np.linalg.norm(pinch - self._sweep_point(0.0)) < 0.02
+            if arrived and (not self.sync_cube or self._cube_coming(pinch)):
+                self.sweep_phase = 'barrido'
+                self.sweep_resets = self.est.resets
+        elif phase == 'barrido':
+            # El objetivo no se aleja mas de max_lead de la pinza: si la CBF frena o desvia
+            # al brazo, la trayectoria lo espera en vez de escaparse.
+            if self.sweep_s - s_pinch < self.max_lead:
+                self.sweep_s = min(self.sweep_s + self.arm_speed * self.dt, self.sweep_len)
+            if self.sweep_s >= self.sweep_len and s_pinch > self.sweep_len - 0.02:
+                self.sweep_phase = 'final'
+        elif phase == 'final':
+            # Volver cuando el cubo reinicia la cinta (o desaparece). No se vuelve antes
+            # para no perseguir al cubo, que ahora va en el mismo sentido de la vuelta.
+            lost = self.t_cube is None or now - self.t_cube > 2.0
+            if self.est.resets != self.sweep_resets or lost:
+                self.sweep_phase = 'vuelta'
+        elif phase == 'vuelta':
+            self.sweep_s = max(self.sweep_s - self.return_speed * self.dt, 0.0)
+            if self.sweep_s <= 0.0:
+                self.sweep_phase = 'inicio'
+        if self.sweep_phase != phase:
+            self.get_logger().info(f'Barrido: {phase} -> {self.sweep_phase} '
+                                   f'(pinch_site {np.round(pinch, 3).tolist()})')
 
     # ------------------------------------------------------------------ callbacks
     def _now(self):
@@ -210,6 +283,7 @@ class CBFControlNode(Node):
             self.pass_resets = self.est.resets
             self.get_logger().info(f'Lazo CBF iniciado desde q = {np.round(self.q_cmd, 3).tolist()}')
 
+        self._update_sweep(now)
         xyz, R = self.target(now - self.t0)
         q_nom, _err = self.tik.solve(np.asarray(xyz, dtype=float), R)
 
