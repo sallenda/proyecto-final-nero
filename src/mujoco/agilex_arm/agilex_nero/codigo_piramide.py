@@ -27,14 +27,14 @@ spec_blanco = mujoco.MjSpec.from_file("zz_blanco.xml")
 spec_amarillo = mujoco.MjSpec.from_file("zz_amarillo.xml")
 
 # 2. Adjuntar cinta, base y cubos al mundo
-POSICION_CINTA = [-0.235, -0.525, 0.0]
+POSICION_CINTA = [-0.330, 0.020, 0.0]
 ROTACION_CINTA = [0.0, 0.0, np.pi * 1.5]
 ROTACION_CUBOS = [0.0, 0.0, 0.0]
 
 elementos = [
     (spec_cinta, "cinta_", POSICION_CINTA, ROTACION_CINTA),
     (spec_base, "base_", [0.0, 0.0, 0.0], ROTACION_CUBOS),
-    (spec_rojo, "rojo_", [-0.235, -1.525, 0.0], ROTACION_CUBOS),
+    (spec_rojo, "rojo_", [-0.330, 0.1, 0.065], ROTACION_CUBOS),
     (spec_verde, "verde_", [-0.235, -1.3, 0.0], ROTACION_CUBOS),
     (spec_azul, "azul_", [-0.235, -1.8, 0.0], ROTACION_CUBOS),
     (spec_blanco, "blanco_", [-0.5, -0.8, 0.0], ROTACION_CUBOS),
@@ -50,7 +50,7 @@ for spec, prefijo, pos, euler in elementos:
 model = spec_escena.compile()
 data = mujoco.MjData(model)
 
-init_q = [0.0, 0.94, 0.0, 2.06, 0.0, 0.0, -1.5, 0.0]
+init_q = [0.0, 0.383, 0.0, 1.8, np.pi * 0.5, 0.807, 0.0, 0.04]
 data.qpos[:8] = init_q
 data.qvel[:8] = [0.0] * 8
 data.ctrl[:8] = init_q
