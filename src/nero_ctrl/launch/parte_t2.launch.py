@@ -36,7 +36,7 @@ from launch_ros.actions import Node
 
 # Altura de espera de pinch_site: 26 mm sobre la cara superior de un cubo de 5 cm
 # (centro en z=0.089). La CBF exige ~0.192 con el cubo debajo -> el brazo sube ~5 cm.
-HOVER_Z = 0.14
+HOVER_Z = 0.1
 
 
 def launch_setup(context, *args, **kwargs):

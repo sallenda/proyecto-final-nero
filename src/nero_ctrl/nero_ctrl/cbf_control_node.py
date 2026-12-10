@@ -58,13 +58,13 @@ class CBFControlNode(Node):
         self.slack_penalty = float(dp('slack_penalty', 1e6).value)
         self.dq_max = float(dp('dq_max', 0.08).value)           # rad por tick (por joint)
         self.cube_size = float(dp('cube_size', 0.05).value)     # arista del cubo (m)
-        self.r_pinch = float(dp('r_pinch', 0.03).value)         # radio esfera pinch_site
+        self.r_pinch = float(dp('r_pinch', 0.05).value)         # radio esfera pinch_site
         self.r_link7 = float(dp('r_link7', 0.05).value)         # radio esfera link7
         self.hover = np.array(dp('hover_xyz', [-0.45, 0.0, 0.14]).value, dtype=float)
         self.rpy = list(dp('rpy', list(VERTICAL)).value)
         self.rate = float(dp('rate', 50.0).value)
         self.cube_timeout = float(dp('cube_timeout', 0.5).value)
-        self.gripper_width = float(dp('gripper_width', 0.1).value)   # = gripper_open del interceptor
+        self.gripper_width = float(dp('gripper_width', 0.03).value)   # = gripper_open del interceptor
         self.startup_delay = float(dp('startup_delay', 4.0).value)   # s tras el primer feedback
 
         self.dt = 1.0 / self.rate
