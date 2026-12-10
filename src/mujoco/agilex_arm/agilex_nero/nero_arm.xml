@@ -44,7 +44,7 @@
   </asset>
 
   <worldbody>
-    <body name="base_link" childclass="nero">
+    <body name="base_link" pos="0 0 0.013" childclass="nero">
       <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="base_link" material="nero_black"/>
       <geom type="mesh" mesh="base_link" group="3" rgba="0 0 0 0"/>
       <body name="link1" pos="0 0 0.138">
@@ -76,10 +76,11 @@
                   <inertial pos="9.50151e-05 0.00107831 -0.00019111" quat="0.708463 0.705104 -0.0268147 0.0137484" mass="0.314041" diaginertia="6.02857e-05 5.75589e-05 4.69904e-05"/>
                   <joint name="joint6" pos="0 0 0" axis="0 0 1" range="-0.73 0.95" actuatorfrcrange="-100 100"/>
                   <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="link6" material="nero_black"/>
-                  <geom type="mesh" mesh="link6" group="3" rgba="0 0 0 0"/>
+                  <geom type="mesh" mesh="link6" group="3" rgba="0 0 0 0"/>>
+                  <site name="tcp" pos="0.11 0 0.1" size="0.005" rgba="1 0 0 1"/>
                   <body name="link7" pos="0 -0.0235 0" quat="0.707107 0.707107 0 0">
                     <inertial pos="0.0334426 0.00319745 0.00506603" quat="0.515963 0.52091 0.390879 0.556462" mass="0.497712" diaginertia="0.00106912 0.000845049 0.000513009"/>
-                    <joint name="joint7" pos="0 0 0" axis="0 0 1" range="-1.5708 1.5708" actuatorfrcrange="-100 100"/>
+                    <joint name="joint7" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" actuatorfrcrange="-100 100"/>
                     <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="link7" material="nero_black"/>
                     <geom type="mesh" mesh="link7" group="3" rgba="0 0 0 0"/>
                     <geom pos="0.032 0 -0.0235" quat="0.499998 -0.5 0.500002 -0.5" type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="gripper_flange"/>
@@ -89,13 +90,13 @@
                     <body name="gripper_link1" pos="0.1733 -5.19024e-07 -0.0235005" quat="-1.27026e-06 0.707108 0.707105 -1.30815e-06">
                       <inertial pos="0.000651232 -0.049193 0.00972259" quat="0.477798 0.572974 -0.518028 0.418398" mass="0.025" diaginertia="7.74531e-05 7.36783e-05 5.0886e-06"/>
                       <joint name="gripper_joint1" pos="0 0 0" axis="0 0 1" type="slide" range="0 0.05" actuatorfrcrange="-10 10"/>
-                      <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="gripper_link1"/>
+                      <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="gripper_link1" material="nero_black"/>
                       <geom type="mesh" mesh="gripper_link1"/>
                     </body>
                     <body name="gripper_link2" pos="0.1733 -5.19024e-07 -0.0235005" quat="0.707105 -1.30815e-06 1.30815e-06 -0.707108">
                       <inertial pos="0.000651232 -0.049193 0.00972259" quat="0.477798 0.572974 -0.518028 0.418398" mass="0.025" diaginertia="7.74531e-05 7.36783e-05 5.0886e-06"/>
                       <joint name="gripper_joint2" pos="0 0 0" axis="0 0 -1" type="slide" range="-0.05 0" actuatorfrcrange="-10 10"/>
-                      <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="gripper_link2"/>
+                      <geom type="mesh" contype="0" conaffinity="0" group="1" density="0" mesh="gripper_link2" material="nero_black"/>
                       <geom type="mesh" mesh="gripper_link2"/>
                     </body>
                   </body>
@@ -125,7 +126,7 @@
     <position name="joint5" joint="joint5" class="nero" kp="10" kv="1.5"/>
     <position name="joint6" joint="joint6" class="nero" kp="10" kv="1.5"/>
     <position name="joint7" joint="joint7" class="nero" kp="10" kv="1.5"/>
-    <position name="gripper" joint="gripper_joint1" class="finger" kp="40" kv="5"/>
+    <position name="gripper" joint="gripper_joint1" class="finger" kp="150" kv="5"/>
   </actuator>
 
   <keyframe>

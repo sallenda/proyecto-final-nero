@@ -1,0 +1,20 @@
+<mujoco model="cubo_rojo">
+  <asset>
+    <!-- Materiales con colores de las cajas -->
+    <material name="verde" rgba="0.059 0.125 0.035 1" specular="0.1" shininess="0.2"/>
+    <material name="rojo" rgba="0.255 0.0 0.0 1" specular="1" shininess="1"/>
+    <material name="azul" rgba="0.046 0.013 0.243 1" specular="0.1" shininess="0.2"/>
+    <material name="blanco" rgba="255 255 255 255" specular="1" shininess="1"/>
+    <material name="negro" rgba="0.0 0.0 0.0 1" specular="1" shininess="1"/>
+    <material name="amarillo" rgba="0.255 0.255 0.0 1" specular="0.1" shininess="1"/>
+  </asset>
+
+  <worldbody>
+    <!-- Medida: 50 x 50 x 50 -->
+    <body name="rojo" pos="0 0 0.05">
+      <freejoint/>
+      <geom name="rojo" type="box" size="0.025 0.025 0.025" pos="0 0 0" material="rojo"
+            mass="0.08" friction="1.5 0.005 0.0001" solref="0.004 1" solimp="0.99 0.999 0.0005 0.5 2"/>
+    </body>
+  </worldbody>
+</mujoco>

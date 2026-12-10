@@ -90,6 +90,11 @@ def main(args=None):
     mujoco_node = MujocoNode()
     try:
         model = mujoco.MjModel.from_xml_path(mujoco_node.model_path)
+        # Desactivar sombras y reflejos para mejorar rendimiento gráfico
+        model.vis.quality.shadowsize = 0
+        model.vis.quality.offsamples = 0
+        model.light_castshadow[:] = 0
+        model.mat_reflectance[:] = 0
         data = mujoco.MjData(model)
 
         mujoco_node.get_logger().info(
