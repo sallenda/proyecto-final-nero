@@ -23,3 +23,7 @@ __pycache__/
 #
 *.Bitacora
 
+# Pruebas y graficos del filtro CBF (solo uso local)
+src/nero_ctrl/test/
+src/nero_ctrl/scripts/plot_cbf_log.py
+
