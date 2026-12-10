@@ -50,7 +50,7 @@ for spec, prefijo, pos, euler in elementos:
 model = spec_escena.compile()
 data = mujoco.MjData(model)
 
-init_q = [0.0, 0.383, 0.0, 1.8, np.pi * 0.5, 0.807, 0.0, 0.04]
+init_q = [0.0, 0.383, 0.0, 1.925, 1.5708, 0.762, 0.0, 0.04]
 data.qpos[:8] = init_q
 data.qvel[:8] = [0.0] * 8
 data.ctrl[:8] = init_q
