@@ -119,7 +119,10 @@ def _base_from_camera_projection(projection):
     camera_center_h = camera_center_h.reshape(-1)
     if abs(camera_center_h[3]) < 1e-12:
         raise ValueError('Projection matrix has a camera center at infinity.')
-
+    # secure the rotation matrix has a positive determinant
+    signs = np.sign(np.diag(camera_matrix))
+    signs[signs == 0] = 1.0
+    base_to_camera_rotation = np.diag(signs) @ base_to_camera_rotation
     base_from_camera_rotation = base_to_camera_rotation.T
     camera_origin_base = camera_center_h[:3] / camera_center_h[3]
     return base_from_camera_rotation, camera_origin_base

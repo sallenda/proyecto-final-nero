@@ -16,6 +16,8 @@ PICKUP_POSITION = None
 
 ARM_JOINT_NAMES = tuple(f'joint{index}' for index in range(1, 8))
 GRIPPER_JOINT_NAME = 'gripper'
+WORKSPACE_MIN = (0.20, -0.45, 0.15)
+WORKSPACE_MAX = (0.5,  0.45, 0.5)
 
 
 class MiddleAIControlNode(Node):
@@ -131,6 +133,9 @@ class MiddleAIControlNode(Node):
 			raise ValueError('PICKUP_POSITION must be three finite XYZ values.')
 		return values
 
+	def _clamp_to_workspace(self, pos):
+		return tuple(float(min(max(value, lower), upper)) for value, lower, upper in zip(pos, WORKSPACE_MIN, WORKSPACE_MAX))
+
 	def vision_position_callback(self, msg):
 		if self.cooldown_until is not None:
 			if time.monotonic() < self.cooldown_until:
@@ -138,18 +143,13 @@ class MiddleAIControlNode(Node):
 			self.cooldown_until = None
 
 		if msg.header.frame_id != self.base_frame_id:
-			self.get_logger().warning(
-				f"Ignoring target in frame '{msg.header.frame_id}'; "
-				f"expected '{self.base_frame_id}'."
-			)
 			return
 
-		position = (msg.point.x, msg.point.y, msg.point.z)
-		if not all(math.isfinite(value) for value in position):
-			self.get_logger().warning('Ignoring non-finite vision target.')
+		raw_pos = (msg.point.x, msg.point.y, msg.point.z)
+		if not all(math.isfinite(value) for value in raw_pos):
 			return
 
-		self.latest_vision_position = tuple(float(value) for value in position)
+		self.latest_vision_position = self._clamp_to_workspace(raw_pos)
 
 		if self.phase == 'failed':
 			return
@@ -157,31 +157,24 @@ class MiddleAIControlNode(Node):
 		if self.phase == 'waiting_for_target':
 			if self.pickup_position is None:
 				if not self.pickup_warning_logged:
-					self.get_logger().warning(
-						'Cannot start pickup: set PICKUP_POSITION in '
-						'middle_ai_control_node.py first.'
-					)
+					self.get_logger().warning('Set PICKUP_POSITION first.')
 					self.pickup_warning_logged = True
 				return
-
 			self.phase = 'pickup'
-			self.send_waypoint(
-				self.pickup_position,
-				self.open_gripper_width_m,
-				'pickup_open',
-			)
+			self.send_waypoint(self.pickup_position, self.open_gripper_width_m, 'pickup_open')
 			return
 
-		if self.phase == 'active':
+		# SEGUIMIENTO EN TIEMPO REAL: actualizar objetivo incluso mientras se mueve ('vision_track')
+		if self.phase == 'active' and self.current_stage in (None, 'vision_track'):
 			self.pending_vision_position = self.latest_vision_position
-			if self.current_stage is None:
-				self.forward_pending_vision_position()
+			self.forward_pending_vision_position()
 
 	def send_waypoint(self, position, gripper_width_m, stage):
+		rpy_rad = [math.radians(degree) for degree in self.default_rpy_deg]
 		command = Float64MultiArray()
 		command.data = [
 			*position,
-			*self.default_rpy_deg,
+			*rpy_rad,
 			float(gripper_width_m),
 		]
 		self.current_stage = stage
@@ -190,9 +183,6 @@ class MiddleAIControlNode(Node):
 		self.cooldown_until = None
 		self.motion_deadline = time.monotonic() + self.motion_timeout_sec
 		self.target_publisher.publish(command)
-		self.get_logger().info(
-			f'Sent {stage} waypoint to IK input: {command.data}'
-		)
 
 	def ik_result_callback(self, msg):
 		if self.current_stage is None:
@@ -272,6 +262,19 @@ class MiddleAIControlNode(Node):
 
 		self.waypoint_reached()
 
+	def forward_pending_vision_position(self):
+		position = self.pending_vision_position
+		if position is None:
+			return
+		if not self.position_change_is_significant(position):
+			self.pending_vision_position = None
+			return
+
+		self.pending_vision_position = None
+		self.last_forwarded_vision_position = position
+		# Mantener la pinza CERRADA mientras persigue la mano en movimiento
+		self.send_waypoint(position, self.closed_gripper_width_m, 'vision_track')
+
 	def waypoint_reached(self):
 		completed_stage = self.current_stage
 		self.current_stage = None
@@ -279,48 +282,36 @@ class MiddleAIControlNode(Node):
 		self.motion_deadline = None
 		self.ik_convergence_received = False
 		self.cooldown_until = None
-		self.get_logger().info(f'Reached {completed_stage} waypoint.')
 
 		if completed_stage == 'pickup_open':
-			self.send_waypoint(
-				self.pickup_position,
-				self.closed_gripper_width_m,
-				'pickup_close',
-			)
+			self.send_waypoint(self.pickup_position, self.closed_gripper_width_m, 'pickup_close')
 		elif completed_stage == 'pickup_close':
-			lift_position = (
-				self.pickup_position[0],
-				self.pickup_position[1],
-				self.pickup_position[2] + self.lift_offset_m,
-			)
-			self.send_waypoint(
-				lift_position,
-				self.closed_gripper_width_m,
-				'pickup_lift',
-			)
+			lift_pos = (self.pickup_position[0], self.pickup_position[1], self.pickup_position[2] + self.lift_offset_m)
+			self.send_waypoint(lift_pos, self.closed_gripper_width_m, 'pickup_lift')
 		elif completed_stage == 'pickup_lift':
 			self.phase = 'active'
 			self.pending_vision_position = self.latest_vision_position
 			self.forward_pending_vision_position()
-		elif completed_stage == 'vision':
-			self.forward_pending_vision_position()
-
-	def forward_pending_vision_position(self):
-		position = self.pending_vision_position
-		if position is None:
-			return
-
-		if not self.position_change_is_significant(position):
-			self.pending_vision_position = None
-			return
-
-		self.pending_vision_position = None
-		self.last_forwarded_vision_position = position
-		self.send_waypoint(
-			position,
-			self.open_gripper_width_m,
-			'vision',
-		)
+		elif completed_stage == 'vision_track':
+			# Si la mano se movió mientras llegábamos, seguir persiguiendo; si está quieta, abrir pinza
+			if (
+				self.latest_vision_position is not None
+				and self.last_forwarded_vision_position is not None
+				and self.position_change_is_significant(self.latest_vision_position)
+			):
+				self.pending_vision_position = self.latest_vision_position
+				self.forward_pending_vision_position()
+			elif self.last_forwarded_vision_position is not None:
+				self.send_waypoint(
+					self.last_forwarded_vision_position,
+					self.open_gripper_width_m,
+					'vision_release',
+				)
+		elif completed_stage == 'vision_release':
+			self.get_logger().info('Entrega completada. Listo para siguiente ciclo.')
+			self.phase = 'waiting_for_target'
+			self.last_forwarded_vision_position = None
+			self.cooldown_until = time.monotonic() + 3.0
 
 	def position_change_is_significant(self, position):
 		previous = self.last_forwarded_vision_position

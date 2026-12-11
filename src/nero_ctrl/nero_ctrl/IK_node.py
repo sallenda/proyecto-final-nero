@@ -73,6 +73,7 @@ class InverseKinematicsNodeBodyJacobian(Node):
         )
 
         ik_qos = QoSProfile(depth=10, durability=DurabilityPolicy.VOLATILE)
+        vol_qos = QoSProfile(depth=10, durability=DurabilityPolicy.VOLATILE)
 
         self.subscription = self.create_subscription(
             Bool,
@@ -90,7 +91,7 @@ class InverseKinematicsNodeBodyJacobian(Node):
 
         self.init_vel_subscription = self.create_subscription(Float64MultiArray, 'init_vel_robot', self.init_vel_callback, 10)
 
-        self.obj_point_subscription = self.create_subscription(Float64MultiArray, '/obj_point', self.obj_point_callback, latch_qos)
+        self.obj_point_subscription = self.create_subscription(Float64MultiArray, '/obj_point', self.obj_point_callback, vol_qos)
 
 
         self.get_model_path_subscription = self.create_subscription(
@@ -153,7 +154,6 @@ class InverseKinematicsNodeBodyJacobian(Node):
 
                 if reached:
                     self.pending_target = None
-                    self.cooldown_until = time.monotonic() + 3.0
 
                 result_msg = JointState()
                 result_msg.name = [
@@ -171,7 +171,6 @@ class InverseKinematicsNodeBodyJacobian(Node):
                         'target and waiting 3 seconds for the next target.'
                     )
 
-
     def obj_point_callback(self, msg):
         target = np.asarray(msg.data, dtype=float)
         if target.shape != (7,) or not np.all(np.isfinite(target)):
@@ -182,12 +181,6 @@ class InverseKinematicsNodeBodyJacobian(Node):
             return
 
         with self.ik_condition:
-            if (
-                self.cooldown_until is not None
-                and time.monotonic() < self.cooldown_until
-            ):
-                return
-            self.cooldown_until = None
             self.pending_target = target
             self.target_generation += 1
             self.ik_condition.notify()
