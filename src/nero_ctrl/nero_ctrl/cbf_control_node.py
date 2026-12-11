@@ -41,6 +41,7 @@ from std_msgs.msg import Bool, Float64, Float64MultiArray, String
 from visualization_msgs.msg import Marker, MarkerArray
 
 from nero_ctrl.cbf_filter import CBFFilter, ControlPoint, SphereObstacle
+from nero_ctrl.cube_tracker import CubeTracker
 from nero_ctrl.interceptor_node import ARM_JOINTS, CubeEstimator
 from nero_ctrl.parte1_demo import VERTICAL
 from nero_ctrl.tracking_ik import TrackingIK, rpy_to_matrix
@@ -78,9 +79,32 @@ class CBFControlNode(Node):
         self.sync_cube = bool(dp('sync_cube', True).value)   # partir cuando el cubo viene
         self.min_gap = float(dp('min_gap', 0.30).value)      # m: cubo al menos asi de lejos
         self.max_lead = float(dp('max_lead', 0.05).value)    # m que el objetivo adelanta a la pinza
+        # Giro de la pinza en torno a la vertical (grados). OJO: probado en el modelo, +-90
+        # no es alcanzable sobre la cinta (joint7 llega a +-90 deg) y ya con -30 la IK queda
+        # atrapada en el barrido. Dejar en 0 salvo que se verifique en el robot.
+        self.tool_yaw = math.radians(float(dp('tool_yaw_deg', 0.0).value))
+
+        # Estimacion del cubo:
+        #   simple : CubeEstimator (ajuste lineal de 1 s), como en la Tarea 2.1 / simulador.
+        #   robust : CubeTracker (Kalman 1D de velocidad constante sobre el haz del sensor,
+        #            descarta lecturas raras y las del brazo tapando el haz).
+        self.estimator = str(dp('estimator', 'simple').value)
+        if self.estimator not in ('simple', 'robust'):
+            raise ValueError(f"estimator debe ser 'simple' o 'robust', llego {self.estimator!r}")
+        # Misma recta que usa cube_from_distance (en base_link).
+        self.sensor_xyz = np.array(dp('sensor_xyz', [-0.45, -0.40, 0.089]).value, dtype=float)
+        self.sensor_dir = np.array(dp('sensor_dir', [0.0, 1.0, 0.0]).value, dtype=float)
+        self.cube_speed = float(dp('cube_speed', 0.0).value)       # m/s nominal; 0 = estimar
+        self.sensor_max_cm = float(dp('sensor_max_cm', 75.0).value)
+        self.max_coast = float(dp('max_coast', 5.0).value)         # s sin lecturas validas
+        self.beam_half_angle = float(dp('beam_half_angle_deg', 15.0).value)
+        self.sigma_k = float(dp('sigma_k', 2.0).value)       # radio extra = sigma_k * sigma_s
+        self.sigma_cap = float(dp('sigma_cap', 0.05).value)  # tope del radio extra (m)
 
         self.dt = 1.0 / self.rate
-        self.R_target = rpy_to_matrix(self.rpy)
+        cz, sz = math.cos(self.tool_yaw), math.sin(self.tool_yaw)
+        Rz = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]])
+        self.R_target = Rz @ rpy_to_matrix(self.rpy)
         self.cube_radius = 0.5 * self.cube_size * math.sqrt(3.0)   # esfera que envuelve al cubo
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -104,6 +128,7 @@ class CBFControlNode(Node):
         self.t_cube = None           # tiempo de la ultima medicion del cubo
         self.q_meas = None
         self.qd = None
+        self._q_prev = None
         self.first_fb = None
         self.still_since = None
         self.q_cmd = None            # None hasta que arranca el lazo
@@ -126,11 +151,32 @@ class CBFControlNode(Node):
         self.sweep_s = 0.0
         self.sweep_resets = 0
 
+        self.tracker = None
+        if self.estimator == 'robust':
+            sdir = self.sensor_dir / np.linalg.norm(self.sensor_dir)
+            # El cubo avanza en cube_dir * eje de la cinta = -arm_dir: signo de ds/dt.
+            expected = float(np.sign(-self.arm_dir @ sdir))
+            self.tracker = CubeTracker(
+                self.sensor_xyz, sdir, expected_sign=expected, speed_prior=self.cube_speed,
+                max_coast=self.max_coast, s_min=-0.02,
+                s_max=self.sensor_max_cm / 100.0 + self.cube_size,
+                beam_half_angle_deg=self.beam_half_angle, meas_offset=self.cube_size / 2.0)
+            if self.sweep and expected < 0:
+                self.get_logger().warn(
+                    'El cubo avanza HACIA el sensor (sensor aguas abajo): en el barrido el brazo '
+                    'queda entre el sensor y el cubo y lo tapa. Pon el sensor en el extremo por '
+                    'donde ENTRA el cubo (o revisa sensor_dir / cube_dir / cinta_yaw).')
+        self.tracker_log_t = None
+
         self.create_timer(self.dt, self._tick)
         self.get_logger().info(
             f'cbf_control_node: use_cbf={self.use_cbf}, alpha={self.alpha}, margin={self.margin}, '
             f'hover={self.hover.tolist()}, rpy={np.round(self.rpy, 3).tolist()}, rate={self.rate} Hz, '
-            f'cubo {self.cube_size * 100:.1f} cm (radio esfera {self.cube_radius:.4f} m)')
+            f'cubo {self.cube_size * 100:.1f} cm (radio esfera {self.cube_radius:.4f} m), '
+            f'estimador {self.estimator}, tool_yaw {math.degrees(self.tool_yaw):.0f} deg'
+            + (f', sensor {self.sensor_xyz.tolist()} dir {self.sensor_dir.tolist()}, '
+               f'cube_speed {"estimada" if self.cube_speed <= 0 else self.cube_speed}'
+               if self.tracker is not None else ''))
 
     # ------------------------------------------------------------------ objetivo nominal
     def target(self, t):
@@ -148,11 +194,11 @@ class CBFControlNode(Node):
         """True si el cubo avanza hacia el brazo y todavia esta a mas de min_gap (a lo
         largo de la cinta). Si ya esta mas cerca, se espera a la pasada siguiente: asi el
         cruce ocurre a mitad del recorrido y no justo al partir."""
-        fit = self.est.fit()
-        if fit is None:
+        state = self._cube_state(self._now())
+        if state is None:
             return False
-        v_world = self.base_R @ fit[2]
-        gap = float((self._to_world(fit[1]) - pinch) @ self.arm_dir)
+        c_world, v_world, _sigma = state
+        gap = float((c_world - pinch) @ self.arm_dir)
         return float(v_world @ -self.arm_dir) > 0.01 and gap > self.min_gap
 
     def _update_sweep(self, now):
@@ -168,7 +214,7 @@ class CBFControlNode(Node):
             arrived = np.linalg.norm(pinch - self._sweep_point(0.0)) < 0.02
             if arrived and (not self.sync_cube or self._cube_coming(pinch)):
                 self.sweep_phase = 'barrido'
-                self.sweep_resets = self.est.resets
+                self.sweep_resets = self._cube_resets()
         elif phase == 'barrido':
             # El objetivo no se aleja mas de max_lead de la pinza: si la CBF frena o desvia
             # al brazo, la trayectoria lo espera en vez de escaparse.
@@ -177,10 +223,20 @@ class CBFControlNode(Node):
             if self.sweep_s >= self.sweep_len and s_pinch > self.sweep_len - 0.02:
                 self.sweep_phase = 'final'
         elif phase == 'final':
-            # Volver cuando el cubo reinicia la cinta (o desaparece). No se vuelve antes
-            # para no perseguir al cubo, que ahora va en el mismo sentido de la vuelta.
-            lost = self.t_cube is None or now - self.t_cube > 2.0
-            if self.est.resets != self.sweep_resets or lost:
+            # Volver cuando el cubo ya no estorba la vuelta, que va en su mismo sentido:
+            #   - aparecio un cubo nuevo (simulador: la cinta lo devuelve al inicio), o
+            #   - se perdio / salio de la cinta, o
+            #   - ya paso el punto de partida del brazo (cinta real: nadie lo devuelve).
+            state = self._cube_state(now)
+            if self.tracker is None:
+                lost = self.t_cube is None or now - self.t_cube > 2.0
+            else:
+                lost = state is None
+            passed = False
+            if state is not None:
+                clearance = self.cube_radius + self.r_pinch + self.margin + 0.05
+                passed = float((state[0] - self._sweep_point(0.0)) @ self.arm_dir) < -clearance
+            if self._cube_resets() != self.sweep_resets or lost or passed:
                 self.sweep_phase = 'vuelta'
         elif phase == 'vuelta':
             self.sweep_s = max(self.sweep_s - self.return_speed * self.dt, 0.0)
@@ -224,23 +280,65 @@ class CBFControlNode(Node):
         pos = dict(zip(msg.name, msg.position))
         if all(n in pos for n in ARM_JOINTS):
             self.q_meas = np.array([pos[n] for n in ARM_JOINTS])
-        vel = dict(zip(msg.name, msg.velocity)) if msg.velocity else {}
-        self.qd = np.array([vel.get(n, 0.0) for n in ARM_JOINTS])
+        now = self._now()
+        if msg.velocity and len(msg.velocity) == len(msg.name):
+            vel = dict(zip(msg.name, msg.velocity))
+            self.qd = np.array([vel.get(n, 0.0) for n in ARM_JOINTS])
+        elif self.q_meas is not None:
+            # El driver real puede no publicar velocidades: estimarlas por diferencias,
+            # para que _ready() no crea que el brazo esta quieto cuando no lo esta.
+            if self._q_prev is not None and now - self._q_prev[0] > 1e-3:
+                self.qd = (self.q_meas - self._q_prev[1]) / (now - self._q_prev[0])
+            self._q_prev = (now, self.q_meas.copy())
         if self.first_fb is None:
             self.first_fb = self._now()
 
     def _on_cube(self, msg):
         p = msg.pose.position
         now = self._now()
-        self.est.add(now, np.array([p.x, p.y, p.z]))     # en base_link
+        p_b = np.array([p.x, p.y, p.z])                  # en base_link
         self.t_cube = now
+        if self.tracker is None:
+            self.est.add(now, p_b)
+            return
+        self.tracker.update(now, self.tracker.project(p_b), self._occluders())
+        self._log_tracker(now)
+
+    def _occluders(self):
+        """Puntos de control del brazo (pose medida) dentro del haz del sensor."""
+        if self.cbf is None or self.q_meas is None:
+            return []
+        P, _ = self.cbf._kinematics(self.q_meas)
+        centers = [self.base_R.T @ (p - self.base_p) for p in P]   # a base_link
+        return self.tracker.occluder_range(centers, [cp.radius for cp in self.cbf.points])
+
+    def _log_tracker(self, now):
+        if self.tracker_log_t is not None and now - self.tracker_log_t < 2.0:
+            return
+        self.tracker_log_t = now
+        st = self.tracker.stats
+        pred = self.tracker.predict(now) if self.tracker.valid(now) else None
+        what = (f's={pred[0]:.3f} m, v={pred[1] * 100:+.2f} cm/s, sigma={pred[2] * 1000:.0f} mm'
+                if pred else 'sin cubo')
+        self.get_logger().info(
+            f'Tracker: {what}; lecturas ok={st["ok"]} descartadas={st["outlier"]} '
+            f'brazo={st["occluded"]} candidatas={st["candidate"]} cubos={self.tracker.resets}')
 
     # ------------------------------------------------------------------ helpers
     def _to_world(self, p_b):
         return self.base_p + self.base_R @ p_b
 
-    def _obstacle(self, now):
-        """SphereObstacle en el marco del modelo, o None si no hay medicion reciente."""
+    def _cube_resets(self):
+        return self.est.resets if self.tracker is None else self.tracker.resets
+
+    def _cube_state(self, now):
+        """(centro, velocidad, sigma) del cubo en el marco del modelo, o None."""
+        if self.tracker is not None:
+            if not self.tracker.valid(now):
+                return None
+            s, v, sigma = self.tracker.predict(now)
+            return (self._to_world(self.tracker.point(s)),
+                    self.base_R @ (v * self.tracker.sensor_dir), sigma)
         if self.t_cube is None or now - self.t_cube > self.cube_timeout:
             return None
         _t, p_b = self.est.last()
@@ -248,8 +346,18 @@ class CBFControlNode(Node):
             return None
         fit = self.est.fit()
         v_b = fit[2] if fit is not None else np.zeros(3)
-        return SphereObstacle(center=self._to_world(p_b), radius=self.cube_radius,
-                              velocity=self.base_R @ v_b)
+        return self._to_world(p_b), self.base_R @ v_b, 0.0
+
+    def _obstacle(self, now):
+        """SphereObstacle en el marco del modelo, o None si no hay cubo."""
+        state = self._cube_state(now)
+        if state is None:
+            return None
+        center, velocity, sigma = state
+        # Con el tracker, la esfera crece con la incertidumbre (p.ej. sin lecturas
+        # mientras el brazo tapa el haz).
+        extra = min(self.sigma_k * sigma, self.sigma_cap)
+        return SphereObstacle(center=center, radius=self.cube_radius + extra, velocity=velocity)
 
     def _ready(self, now):
         if self.tik is None or self.q_meas is None or self.first_fb is None:
@@ -280,7 +388,7 @@ class CBFControlNode(Node):
             self.q_cmd = self.q_meas.copy()
             self.tik.reset(self.q_cmd)
             self.t0 = now
-            self.pass_resets = self.est.resets
+            self.pass_resets = self._cube_resets()
             self.get_logger().info(f'Lazo CBF iniciado desde q = {np.round(self.q_cmd, 3).tolist()}')
 
         self._update_sweep(now)
@@ -322,7 +430,7 @@ class CBFControlNode(Node):
 
     def _update_pass_stats(self, obstacle, pinch_meas, dmin_cmd, dmin_meas, active):
         """Resume cada pasada del cubo en el log (cuando el cubo reinicia o se pierde)."""
-        finished = self.est.resets != self.pass_resets or obstacle is None
+        finished = self._cube_resets() != self.pass_resets or obstacle is None
         if finished and np.isfinite(self.pass_dmin_meas):
             self.get_logger().info(
                 f'Pasada del cubo: dist. minima medida {self.pass_dmin_meas * 1000:.1f} mm, '
@@ -334,7 +442,7 @@ class CBFControlNode(Node):
             self.pass_zmax = -np.inf
             self.pass_active = 0
             self.pass_crossed = False
-        self.pass_resets = self.est.resets
+        self.pass_resets = self._cube_resets()
         if obstacle is None:
             return
         self.pass_dmin_cmd = min(self.pass_dmin_cmd, dmin_cmd)
