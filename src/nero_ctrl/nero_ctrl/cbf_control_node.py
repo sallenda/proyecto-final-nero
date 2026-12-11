@@ -109,6 +109,11 @@ class CBFControlNode(Node):
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.move_j_pub = self.create_publisher(JointState, 'control/move_j', 10)
+        # El driver real (agx_arm_ctrl) ignora 'gripper' en control/move_j: la pinza solo
+        # se mueve por control/joint_states. Se reenvia 1 vez por segundo (barato, y asi
+        # llega aunque el driver aun no estuviera listo al partir).
+        self.gripper_pub = self.create_publisher(JointState, 'control/joint_states', 10)
+        self.create_timer(1.0, self._publish_gripper)
         self.h_pub = self.create_publisher(Float64MultiArray, 'cbf/h', 10)
         self.dmin_pub = self.create_publisher(Float64, 'cbf/min_distance', 10)
         self.dmin_meas_pub = self.create_publisher(Float64, 'cbf/min_distance_measured', 10)
@@ -378,6 +383,16 @@ class CBFControlNode(Node):
         js.position = [float(v) for v in q] + [self.gripper_width]
         js.effort = [0.0] * 7 + [1.0]
         self.move_j_pub.publish(js)
+
+    def _publish_gripper(self):
+        if self.first_fb is None:
+            return
+        js = JointState()
+        js.header.stamp = self.get_clock().now().to_msg()
+        js.name = ['gripper']
+        js.position = [self.gripper_width]
+        js.effort = [1.0]
+        self.gripper_pub.publish(js)
 
     # ------------------------------------------------------------------ lazo
     def _tick(self):

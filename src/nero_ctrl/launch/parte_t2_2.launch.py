@@ -25,12 +25,23 @@ Ciclo del brazo (se ve en el log como "Barrido: ..."):
             (paso el punto de partida, salio de la cinta, se perdio, o aparecio otro).
   vuelta  : regresa al inicio a return_speed.
 
-MEDIDAS DEL LABORATORIO (todas en metros, en el marco base_link del brazo):
+MONTAJE DEL LABORATORIO: robot y cinta estan apernados, asi que con real:=true los valores
+medidos ya estan en MODE_DEFAULTS (mas abajo) y no hay que pasarlos por comando:
+  cinta de 79 cm, centro a 34 cm del eje de la base (28 cm desde su borde; cinta_x = -0.34),
+  banda a 6.5 cm de altura
+  (cinta_z = 0.065), orientada como en la simulacion (cinta_yaw = 1.5708) pero la banda avanza al reves
+  (cube_dir = +1), y pinch_site 2 cm mas abajo que en la simulacion (hover_dz = 0.016),
+  sensor 5 cm antes del borde por donde se pone el cubo (sensor_offset = 0.395 + 0.05).
+Cualquiera de ellos se puede sobrescribir igual en la linea de comando.
+
+PARAMETROS DE GEOMETRIA (todos en metros, en el marco base_link del brazo):
   cinta_x, cinta_y   centro de la cinta
   cinta_yaw          giro de la cinta en torno a z (rad); 1.5708 = cinta a lo largo de y
   cinta_z            altura de la superficie de la banda
   cube_dir           sentido del cubo: +1 / -1 a lo largo del eje de la cinta
                      (eje = [cos(cinta_yaw), sin(cinta_yaw), 0])
+  sensor_offset      distancia del centro de la cinta al sensor, a lo largo de la cinta,
+                     hacia el extremo por donde entra el cubo (si no se da sensor_xyz)
   sensor_xyz         posicion del sensor, a la altura del CENTRO del cubo. Debe ir AGUAS
                      ARRIBA (extremo por donde ENTRA el cubo): si va en el otro extremo el
                      brazo queda entre el sensor y el cubo y no lo deja ver.
@@ -43,10 +54,9 @@ Ejemplos:
   ros2 launch nero_ctrl parte_t2_2.launch.py                       # simulacion
   ros2 launch nero_ctrl parte_t2_2.launch.py use_cbf:=false        # comparar sin filtro
   ros2 launch nero_ctrl parte_t2_2.launch.py estimator:=robust     # tracker en simulacion
-  ros2 launch nero_ctrl parte_t2_2.launch.py real:=true \\
-      cinta_x:=-0.45 cinta_y:=0.0 cinta_z:=0.064 cinta_yaw:=1.5708 cube_dir:=-1 \\
-      sensor_xyz:="[-0.45, 0.40, 0.089]" sensor_dir:="[0, -1, 0]" sensor_max_cm:=70 \\
-      serial_port:=/dev/ttyACM0 can_port:=can0
+  ros2 launch nero_ctrl parte_t2_2.launch.py real:=true            # robot del laboratorio
+  ros2 launch nero_ctrl parte_t2_2.launch.py real:=true use_cbf:=false   # 1a prueba, sin cubo
+  ros2 launch nero_ctrl parte_t2_2.launch.py real:=true sensor_max_cm:=70 serial_port:=/dev/ttyACM1
 
 En otra terminal:
   ros2 topic echo /cbf/min_distance_measured
@@ -67,14 +77,22 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Altura de espera de pinch_site sobre la superficie de la banda. En la simulacion la
-# banda esta en z=0.064 y el hover en z=0.1 (por debajo de la cara superior de un cubo
-# de 5 cm: sin CBF el brazo choca; con CBF sube a ~0.19 al pasar el cubo).
-HOVER_DZ = 0.036
+# Altura de espera de pinch_site sobre la superficie de la banda (hover_dz, en
+# MODE_DEFAULTS). En la simulacion la banda esta en z=0.064 y el hover en z=0.1 (por
+# debajo de la cara superior de un cubo de 5 cm: sin CBF el brazo choca; con CBF sube a
+# ~0.19 al pasar el cubo). En el robot real el cubo pasaba justo por debajo -> 2 cm menos.
 
 # Valores por defecto que dependen del modo: (simulacion, real). En el robot real se parte
-# mas lento y con mas margen. Cualquiera se puede fijar a mano en la linea de comando.
+# mas lento y con mas margen, y la geometria es la del montaje del laboratorio.
+# Cualquiera se puede fijar a mano en la linea de comando.
 MODE_DEFAULTS = {
+    # --- montaje del laboratorio (robot y cinta apernados) ---
+    'cinta_x':       ('-0.45', '-0.34'),   # centro de la cinta: 34 cm del eje de la base
+    'cinta_z':       ('0.064', '0.065'),   # superficie de la banda: 6.5 cm
+    'sensor_offset': ('0.40', '0.445'),    # 79 cm / 2 + 5 cm antes del borde
+    'cube_dir':      ('-1', '1'),          # la banda real avanza al reves que la simulada
+    'hover_dz':      ('0.036', '0.016'),   # pinch_site sobre la banda (real: 2 cm mas bajo)
+    # --- control ---
     'margin':       ('0.03', '0.05'),
     'arm_speed':    ('0.04', '0.03'),
     'return_speed': ('0.15', '0.08'),
@@ -104,24 +122,25 @@ def launch_setup(context, *args, **kwargs):
 
     start_delay = float(arg('start_delay'))
     cube_size = float(arg('cube_size'))
-    cinta = [float(arg('cinta_x')), float(arg('cinta_y'))]
+    cinta = [float(mode_arg('cinta_x')), float(arg('cinta_y'))]
     cinta_yaw = float(arg('cinta_yaw'))
-    cinta_z = float(arg('cinta_z'))
+    cinta_z = float(mode_arg('cinta_z'))
     belt_u = [math.cos(cinta_yaw), math.sin(cinta_yaw), 0.0]
 
-    # hover_xyz explicito, o sobre el centro de la cinta a cinta_z + HOVER_DZ
+    # hover_xyz explicito, o sobre el centro de la cinta a cinta_z + hover_dz
     hover_txt = arg('hover_xyz').strip()
     hover = (_vec3(hover_txt, 'hover_xyz') if hover_txt
-             else [cinta[0], cinta[1], cinta_z + HOVER_DZ])
+             else [cinta[0], cinta[1], cinta_z + float(mode_arg('hover_dz'))])
 
-    # Sensor: por defecto AGUAS ARRIBA (en el extremo por donde entra el cubo, a 0.40 m del
-    # centro), a la altura del centro del cubo, apuntando en el sentido en que avanza el
-    # cubo. Asi el cubo es lo mas cercano al sensor hasta que se cruza con el brazo; con el
+    # Sensor: por defecto AGUAS ARRIBA (en el extremo por donde entra el cubo, a
+    # sensor_offset del centro), a la altura del centro del cubo, apuntando en el sentido
+    # en que avanza el cubo. Asi el cubo es lo mas cercano al sensor hasta que se cruza con el brazo; con el
     # sensor aguas abajo el brazo queda entre el sensor y el cubo y lo tapa todo el rato.
-    cube_u = [float(arg('cube_dir')) * c for c in belt_u]
+    cube_u = [float(mode_arg('cube_dir')) * c for c in belt_u]
+    off = float(mode_arg('sensor_offset'))
     sensor_txt = arg('sensor_xyz').strip()
     sensor_xyz = (_vec3(sensor_txt, 'sensor_xyz') if sensor_txt else
-                  [cinta[0] - 0.40 * cube_u[0], cinta[1] - 0.40 * cube_u[1],
+                  [cinta[0] - off * cube_u[0], cinta[1] - off * cube_u[1],
                    cinta_z + cube_size / 2.0])
     sdir_txt = arg('sensor_dir').strip()
     sensor_dir = _vec3(sdir_txt, 'sensor_dir') if sdir_txt else cube_u
@@ -150,11 +169,11 @@ def launch_setup(context, *args, **kwargs):
         script = os.path.join(get_package_share_directory('agx_arm_description'),
                               'scripts', 'mujoco_cinta_bridge.py')
         viewer_args = ' '.join([
-            '--cinta-pos', arg('cinta_x'), arg('cinta_y'), '0.0',
+            '--cinta-pos', mode_arg('cinta_x'), arg('cinta_y'), '0.0',
             '--cinta-yaw', arg('cinta_yaw'),
             '--cube-size', arg('cube_size'),
             '--cube-speed', mode_arg('cube_speed'),
-            '--cube-dir', arg('cube_dir'),
+            '--cube-dir', mode_arg('cube_dir'),
             '--cube-start-delay', arg('cube_start_delay'),
         ])
         core = IncludeLaunchDescription(
@@ -185,12 +204,13 @@ def launch_setup(context, *args, **kwargs):
             'cube_size': cube_size,
             'hover_xyz': hover,
             'tool_yaw_deg': float(arg('tool_yaw_deg')),
+            'gripper_width': float(arg('gripper_width')),
             'sweep': True,
             'arm_speed': float(mode_arg('arm_speed')),
             'return_speed': float(mode_arg('return_speed')),
             'half_travel': float(arg('half_travel')),
             'belt_yaw': cinta_yaw,
-            'cube_dir': float(arg('cube_dir')),
+            'cube_dir': float(mode_arg('cube_dir')),
             'sync_cube': arg('sync_cube') == 'true',
             'min_gap': float(arg('min_gap')),
             'max_lead': float(arg('max_lead')),
@@ -229,34 +249,38 @@ def generate_launch_description():
         mode_dependent('dq_max', 'Paso maximo por joint y por tick (rad, a 50 Hz)'),
         DeclareLaunchArgument('hover_xyz', default_value='',
                               description='Centro del recorrido "[x, y, z]" '
-                                          '(vacio: [cinta_x, cinta_y, cinta_z + 0.036])'),
+                                          '(vacio: [cinta_x, cinta_y, cinta_z + hover_dz])'),
         DeclareLaunchArgument('tool_yaw_deg', default_value='0.0',
                               description='Giro de la pinza en torno a la vertical (grados). '
                                           'En el modelo +-90 no es alcanzable y -30 ya falla: '
                                           'dejar en 0 salvo verificarlo'),
+        DeclareLaunchArgument('gripper_width', default_value='0.0',
+                              description='Apertura de la pinza (m, 0 = cerrada, 0.1 = abierta); '
+                                          'se manda con cada comando'),
         DeclareLaunchArgument('rviz', default_value='true', choices=['true', 'false'],
                               description='RViz (solo simulacion)'),
         DeclareLaunchArgument('start_delay', default_value='2.0',
                               description='Espera (s) antes de lanzar los nodos de control'),
         # --- cinta (medir en el laboratorio) ---
-        DeclareLaunchArgument('cinta_x', default_value='-0.45'),
+        mode_dependent('cinta_x', 'Centro de la cinta en x (m)'),
         DeclareLaunchArgument('cinta_y', default_value='0.0'),
-        DeclareLaunchArgument('cinta_z', default_value='0.064',
-                              description='Altura de la superficie de la banda (m)'),
+        mode_dependent('cinta_z', 'Altura de la superficie de la banda (m)'),
         DeclareLaunchArgument('cinta_yaw', default_value='1.5708',
                               description='Giro de la cinta (rad); 1.5708 = a lo largo del eje y'),
         DeclareLaunchArgument('cube_size', default_value='0.05',
                               description='Arista del cubo (m): simulador, sensor y filtro'),
         mode_dependent('cube_speed', 'Velocidad del cubo (m/s); en real 0 = estimarla'),
-        DeclareLaunchArgument('cube_dir', default_value='-1', choices=['-1', '1'],
-                              description='Sentido del cubo a lo largo del eje de la cinta'),
+        mode_dependent('cube_dir', 'Sentido del cubo a lo largo del eje de la cinta (+1 / -1)'),
+        mode_dependent('hover_dz', 'Altura (m) de pinch_site sobre la banda (si no se da hover_xyz)'),
         DeclareLaunchArgument('cube_start_delay', default_value='8.0',
                               description='(sim) Segundos que el cubo espera antes de partir'),
         # --- sensor (medir en el laboratorio) ---
         DeclareLaunchArgument('sensor_xyz', default_value='',
                               description='Posicion del sensor "[x, y, z]" en base_link, a la '
                                           'altura del centro del cubo, en el extremo por donde '
-                                          'ENTRA el cubo (vacio: ahi, a 0.40 m del centro)'),
+                                          'ENTRA el cubo (vacio: ahi, a sensor_offset del centro)'),
+        mode_dependent('sensor_offset', 'Distancia (m) del centro de la cinta al sensor, '
+                                        'hacia el extremo por donde entra el cubo'),
         DeclareLaunchArgument('sensor_dir', default_value='',
                               description='Direccion del haz "[x, y, z]" (vacio: sentido del cubo)'),
         DeclareLaunchArgument('sensor_min_cm', default_value='2.0'),
