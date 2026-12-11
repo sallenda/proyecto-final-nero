@@ -51,6 +51,7 @@ setup(
 			'interceptor_node = nero_ctrl.interceptor_node:main',
 			'depth_sensor = nero_ctrl.depth_sensor_node:main',
 			'cube_from_distance = nero_ctrl.cube_from_distance_node:main',
+			'cbf_control_node = nero_ctrl.cbf_control_node:main',
 		],
 	},
 )
