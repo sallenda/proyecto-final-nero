@@ -1,3 +1,9 @@
+cd /home/ubuntu/Projects/proyecto-final-nero
+ros2 launch nero_ctrl piramide.launch.py
+
+
+
+
 La pirámide ya se arma completa en simulación: 6 de 6 cubos agarrados en movimiento al primer intento, con un error final de 2.9 mm de media (4.5 mm de máximo) respecto a los destinos. En el robot real todavía no está probado.
 
 ## Ramas
