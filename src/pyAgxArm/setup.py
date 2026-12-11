@@ -1,11 +1,13 @@
 from setuptools import setup, find_packages
 from pathlib import Path
 
+ros_package_name = 'pyagxarm'
+
 about = {}
 exec(Path("pyAgxArm/version.py").read_text(encoding="utf-8"), about)
 
 setup(
-    name='pyAgxArm',
+    name=ros_package_name,
     version=about["__version__"],
     setup_requires=['setuptools>=40.0'],
     url='https://github.com/agilexrobotics/pyAgxArm',
@@ -14,6 +16,14 @@ setup(
         include=['pyAgxArm', 'pyAgxArm.*'],
     ),
     include_package_data=True,
+    data_files=[
+        (
+            'share/ament_index/resource_index/packages',
+            ['resource/' + ros_package_name],
+        ),
+        ('share/' + ros_package_name, ['package.xml']),
+    ],
+    zip_safe=True,
     package_data={
         '*': ['*.pyi'],
         'pyAgxArm': [

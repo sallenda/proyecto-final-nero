@@ -40,7 +40,12 @@ setup(
             glob(os.path.join('launch', '*.launch.py')),
         ),
     ] + model_data_files,
-    install_requires=['setuptools', 'ultralytics', 'ncnn'],
+    install_requires=[
+        'setuptools',
+        'ultralytics',
+        'ncnn',
+        'mediapipe>=0.10.30',
+    ],
     zip_safe=True,
     maintainer='mikson16',
     maintainer_email='jquimi@uc.cl',

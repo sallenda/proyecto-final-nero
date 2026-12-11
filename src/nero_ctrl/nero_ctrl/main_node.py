@@ -2,6 +2,7 @@
 import rclpy
 import os
 import numpy as np
+from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import String, Bool, Int8, Float64MultiArray
@@ -18,7 +19,12 @@ class MainNode(Node):
         # atributes
         self.timer_pr = 0.01 # 100Hz
         self.start_sent = False
-        self.model_path = os.path.expanduser('~/Projects/iPre_nero/src/models_for_simulation/agilex_nero/scene.xml')
+        self.model_path = os.path.join(
+            get_package_share_directory('agx_arm_description'),
+            'models',
+            'agilex_nero',
+            'scene.xml',
+        )
         model_path_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         input_obj_qos = QoSProfile(depth=10)
         

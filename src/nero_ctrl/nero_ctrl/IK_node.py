@@ -265,7 +265,8 @@ class InverseKinematicsNodeBodyJacobian(Node):
             mujoco.mj_forward(self.model, self.robot_data)
 
             #publish the result
-            gripper_position = np.clip(gripper_position, 0.0, 0.05)
+            # The physical gripper command is its full opening width in meters.
+            gripper_position = np.clip(gripper_position, 0.0, 0.1)
             command = np.concatenate((q_copy[:7], [gripper_position]))
             if not np.all(np.isfinite(command)):
                 self.get_logger().error("IK result is invalid and will not be published.")

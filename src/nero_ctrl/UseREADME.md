@@ -1,5 +1,13 @@
 # How to use the nero_ctrl package
 
+## Units
+
+- Cartesian `x`, `y`, and `z` targets are in meters.
+- Input roll, pitch, and yaw are in degrees; `main_node` converts them to
+	radians before publishing the IK target. Joint positions and IK rotations
+	are in radians internally.
+- The gripper command is its full opening width in meters, from `0.0` to
+	`0.1`.
 
 ## Using can communication
 
@@ -22,7 +30,7 @@ The calibration node requires Nero firmware V111 or newer and an active CAN
 interface. Build the package after changing the calibration code:
 
 ```
-cd ~/Projects/iPre_nero
+# Run from the repository workspace root.
 colcon build --packages-select nero_ctrl
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
@@ -44,7 +52,7 @@ source the workspace and call the service:
 
 ```
 source /opt/ros/jazzy/setup.bash
-source ~/Projects/iPre_nero/install/setup.bash
+source install/setup.bash
 
 ros2 service call /calibrate_joint std_srvs/srv/Trigger "{}"
 ```
@@ -121,10 +129,9 @@ ros2 topic pub --once /input_obj_position std_msgs/msg/Float64MultiArray "{data:
 
 ## Launch nero_can_ctrl
 ```
-bash ~/Projects/agx_arm_ws/src/agx_arm_ros/scripts/can_activate.sh
 source /opt/ros/jazzy/setup.bash
-source ~/Projects/agx_arm_ws/install/setup.bash
-source ~/Projects/iPre_nero/install/setup.bash
+source install/setup.bash
+bash src/agx_arm_ros/scripts/can_activate.sh
 
 ros2 launch nero_ctrl nero_can_ctrl.launch.py
 ros2 launch nero_ctrl nero_can_ctrl_ik.launch.py

@@ -19,6 +19,11 @@ install(
   DESTINATION share/${PROJECT_NAME}/
 )
 
+install(
+  DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../models_for_simulation/agilex_nero/"
+  DESTINATION share/${PROJECT_NAME}/models/agilex_nero
+)
+
 # 安装 agx_arm_urdf 子模块（URDF + mesh 文件）
 # 使用前请执行: git submodule update --init --recursive
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/agx_arm_urdf")

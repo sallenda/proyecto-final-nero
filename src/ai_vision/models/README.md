@@ -16,6 +16,6 @@ ros2 launch ai_vision vision_pipeline.launch.py \
   model_path:=/path/to/open_hand_yolov8n.pt
 ```
 
-Install `ultralytics` and `ncnn` in the ROS Python environment. Rebuild the
-package after copying the model so its files are installed into the package
-share directory.
+The package declares `ultralytics`, `ncnn`, and `mediapipe>=0.10.30` in its
+Python installation requirements. Rebuild the package after copying the model
+so its files are installed into the package share directory.

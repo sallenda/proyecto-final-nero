@@ -75,6 +75,8 @@ coordenadas XYZ; cada camara necesita su propia lista de pixeles.
   launch de prueba.
 - [ ] Lanzar RealSense con profundidad alineada al color
   (`align_depth.enable:=true`).
+- [ ] Publicar profundidad en `16UC1` (milimetros) o `32FC1` (metros); el nodo
+  convierte ambas codificaciones a metros.
 - [ ] Confirmar que estan activos los nodos de webcam, YOLO y RealSense, y que
   publican en los topicos esperados por `geometry_node.py`.
 

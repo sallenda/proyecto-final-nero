@@ -5,6 +5,9 @@ import os
 from glob import glob
 
 package_name = 'agx_arm_ctrl'
+can_activate_script = os.path.normpath(
+    os.path.join('..', '..', 'scripts', 'can_activate.sh')
+)
 
 python_version = f'{sys.version_info.major}.{sys.version_info.minor}'
 
@@ -17,6 +20,10 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
+        (
+            os.path.join('share', package_name, 'scripts'),
+            [can_activate_script],
+        ),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

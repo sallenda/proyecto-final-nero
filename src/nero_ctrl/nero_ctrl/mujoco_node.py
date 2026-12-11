@@ -6,6 +6,7 @@ import time
 import mujoco
 import mujoco.viewer
 import numpy as np
+from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import String, Bool, Float64MultiArray
@@ -29,7 +30,12 @@ class MujocoNode(Node):
         self.ready_sent = False
         self.last_command = None
         # This may change if needed
-        self.model_path = os.path.expanduser('~/Projects/iPre_nero/src/models_for_simulation/agilex_nero/scene.xml')
+        self.model_path = os.path.join(
+            get_package_share_directory('agx_arm_description'),
+            'models',
+            'agilex_nero',
+            'scene.xml',
+        )
         
         # publishers
         self.publisher_state_ready = self.create_publisher(Bool, '/mujoco_ready', latch_qos)

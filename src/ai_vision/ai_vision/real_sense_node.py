@@ -40,6 +40,7 @@ class ClosestHandTrackerNode(Node):
         self.detector = vision.HandLandmarker.create_from_options(options)
 
         self.latest_depth = None
+        self.latest_depth_scale_m = None
         self.intrinsics = None  # (fx, fy, cx, cy)
 
         self.hand_pub = self.create_publisher(PointStamped, '/closest_hand_point', 10)
@@ -71,10 +72,25 @@ class ClosestHandTrackerNode(Node):
             self.get_logger().info('Parámetros intrínsecos de la cámara cargados.')
 
     def depth_callback(self, msg: Image):
-        self.latest_depth = self.bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
+        depth_scales_m = {'16UC1': 0.001, '32FC1': 1.0}
+        scale_m = depth_scales_m.get(msg.encoding)
+        if scale_m is None:
+            self.latest_depth = None
+            self.latest_depth_scale_m = None
+            self.get_logger().warning(
+                f"Unsupported depth encoding '{msg.encoding}'; "
+                'expected 16UC1 (millimeters) or 32FC1 (meters).'
+            )
+            return
+
+        self.latest_depth = self.bridge.imgmsg_to_cv2(
+            msg,
+            desired_encoding='passthrough',
+        )
+        self.latest_depth_scale_m = scale_m
 
     def get_robust_depth_m(self, u: int, v: int, patch_radius: int = 2):
-        if self.latest_depth is None:
+        if self.latest_depth is None or self.latest_depth_scale_m is None:
             return None
 
         h, w = self.latest_depth.shape
@@ -84,12 +100,12 @@ class ClosestHandTrackerNode(Node):
         v_max = min(h, v + patch_radius + 1)
 
         patch = self.latest_depth[v_min:v_max, u_min:u_max]
-        valid_depths = patch[patch > 0]
+        valid_depths = patch[(patch > 0) & np.isfinite(patch)]
 
         if valid_depths.size == 0:
             return None
 
-        return float(np.median(valid_depths)) / 1000.0
+        return float(np.median(valid_depths)) * self.latest_depth_scale_m
 
     def color_callback(self, msg: Image):
         if self.latest_depth is None or self.intrinsics is None:

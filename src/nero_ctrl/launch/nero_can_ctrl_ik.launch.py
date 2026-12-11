@@ -15,11 +15,16 @@ import os
 
 def generate_launch_description():
     can_usb_address = LaunchConfiguration("can_usb_address")
+    can_activate_script = os.path.join(
+        get_package_share_directory("agx_arm_ctrl"),
+        "scripts",
+        "can_activate.sh",
+    )
 
     can_activate = ExecuteProcess(
         cmd=[
             "bash",
-            "/home/ubuntu/Projects/agx_arm_ws/src/agx_arm_ros/scripts/can_activate.sh",
+            can_activate_script,
             "can0",
             "1000000",
             can_usb_address,
@@ -77,10 +82,17 @@ def generate_launch_description():
         output="screen",
     )
 
+    middle_ai_control_node = Node(
+        package="nero_ctrl",
+        executable="middle_ai_control_node",
+        name="middle_ai_control_node",
+        output="screen",
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument(
             "can_usb_address",
-            default_value="3-3.4:1.0",
+            default_value="",
             description="USB bus address of the CAN adapter.",
         ),
         can_activate,
@@ -93,7 +105,13 @@ def generate_launch_description():
         RegisterEventHandler(
             OnProcessExit(
                 target_action=can_wait_for_traffic,
-                on_exit=[agx_arm_launch, main_node, can_module, ik_node],
+                on_exit=[
+                    agx_arm_launch,
+                    main_node,
+                    can_module,
+                    ik_node,
+                    middle_ai_control_node,
+                ],
             )
         ),
     ])
