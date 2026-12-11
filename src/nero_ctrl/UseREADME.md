@@ -129,3 +129,31 @@ source ~/Projects/iPre_nero/install/setup.bash
 ros2 launch nero_ctrl nero_can_ctrl.launch.py
 ros2 launch nero_ctrl nero_can_ctrl_ik.launch.py
 ```
+
+## Piramide (agarrar cubos en movimiento y apilarlos)
+
+Un solo launch reemplaza las 3 terminales (simulador, main/ik/can, piramide_fsm_node):
+
+```
+source /opt/ros/jazzy/setup.bash
+export PYGLFW_LIBRARY_VARIANT=x11
+export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
+source install/setup.bash
+
+ros2 launch nero_ctrl piramide.launch.py                      # simulacion (6 cubos de a uno)
+ros2 launch nero_ctrl piramide.launch.py manual_spawn:=true   # cubos a mano:
+ros2 topic pub --once /cube/spawn std_msgs/msg/Empty "{}"
+python3 src/nero_ctrl/scripts/eval_piramide.py                # error de cada cubo vs destino
+
+ros2 launch nero_ctrl piramide.launch.py real:=true           # robot + sensor ultrasonico
+```
+
+- Destinos (centro de cada cubo, z sobre la mesa): `DESTINOS` en `nero_ctrl/piramide_node.py`.
+  Mesa en base_link: `z_mesa` (real 0.0; en la simulacion -0.013 por la placa de la base).
+- La pinza mantiene UNA orientacion (vertical, `tool_yaw_deg:=-90`: mordazas perpendiculares a
+  la cinta) al recibir, transportar y depositar.
+- El brazo espera quieto en la cinta (`intercept_s`); a `freeze_dist` del punto se congela la
+  velocidad estimada del cubo y se cierra la pinza `close_lead` s antes de que llegue.
+- Los destinos lejanos estan al borde del alcance: se llega en horizontal desde -y
+  (`approach_offset`) y el orden es de lejos a cerca (3, 2, 1, 4, 5, 6).
+- Estado: `ros2 topic echo /piramide/estado`.
