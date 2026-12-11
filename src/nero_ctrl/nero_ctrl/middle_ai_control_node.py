@@ -8,7 +8,7 @@ import rclpy
 from geometry_msgs.msg import PointStamped
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import Bool, Float64MultiArray
 
 
 # Set to (x, y, z) in base_link meters once the pickup pose is measured.
@@ -77,6 +77,8 @@ class MiddleAIControlNode(Node):
 		self.expected_joint_positions = None
 		self.latest_joint_positions = {}
 		self.motion_deadline = None
+		self.ik_convergence_received = False
+		self.cooldown_until = None
 		self.pickup_warning_logged = False
 
 		self.target_publisher = self.create_publisher(
@@ -102,6 +104,12 @@ class MiddleAIControlNode(Node):
 			self.joint_feedback_callback,
 			10,
 		)
+		self.create_subscription(
+			Bool,
+			'/ik/target_converged',
+			self.ik_target_converged_callback,
+			10,
+		)
 		self.create_timer(0.1, self.check_motion_progress)
 
 		if self.pickup_position is None:
@@ -124,6 +132,11 @@ class MiddleAIControlNode(Node):
 		return values
 
 	def vision_position_callback(self, msg):
+		if self.cooldown_until is not None:
+			if time.monotonic() < self.cooldown_until:
+				return
+			self.cooldown_until = None
+
 		if msg.header.frame_id != self.base_frame_id:
 			self.get_logger().warning(
 				f"Ignoring target in frame '{msg.header.frame_id}'; "
@@ -173,6 +186,8 @@ class MiddleAIControlNode(Node):
 		]
 		self.current_stage = stage
 		self.expected_joint_positions = None
+		self.ik_convergence_received = False
+		self.cooldown_until = None
 		self.motion_deadline = time.monotonic() + self.motion_timeout_sec
 		self.target_publisher.publish(command)
 		self.get_logger().info(
@@ -209,6 +224,17 @@ class MiddleAIControlNode(Node):
 			}
 		)
 
+	def ik_target_converged_callback(self, msg):
+		if not msg.data or self.current_stage is None:
+			return
+
+		self.ik_convergence_received = True
+		self.cooldown_until = time.monotonic() + 3.0
+		self.get_logger().info(
+			f'IK converged for {self.current_stage}; holding target updates '
+			'for 3 seconds.'
+		)
+
 	def check_motion_progress(self):
 		if self.current_stage is None:
 			return
@@ -223,20 +249,26 @@ class MiddleAIControlNode(Node):
 			)
 			return
 
+		if not self.ik_convergence_received:
+			return
+		if self.cooldown_until is not None:
+			if time.monotonic() < self.cooldown_until:
+				return
+			self.cooldown_until = None
+
 		if self.expected_joint_positions is None:
 			return
 
-		for name, target in self.expected_joint_positions.items():
-			current = self.latest_joint_positions.get(name)
-			if current is None:
-				return
-			tolerance = (
-				self.gripper_tolerance_m
-				if name == GRIPPER_JOINT_NAME
-				else self.arm_joint_tolerance_rad
-			)
-			if abs(current - target) > tolerance:
-				return
+		target_gripper_width = self.expected_joint_positions.get(
+			GRIPPER_JOINT_NAME,
+		)
+		current_gripper_width = self.latest_joint_positions.get(
+			GRIPPER_JOINT_NAME,
+		)
+		if target_gripper_width is None or current_gripper_width is None:
+			return
+		if abs(current_gripper_width - target_gripper_width) > self.gripper_tolerance_m:
+			return
 
 		self.waypoint_reached()
 
@@ -245,6 +277,8 @@ class MiddleAIControlNode(Node):
 		self.current_stage = None
 		self.expected_joint_positions = None
 		self.motion_deadline = None
+		self.ik_convergence_received = False
+		self.cooldown_until = None
 		self.get_logger().info(f'Reached {completed_stage} waypoint.')
 
 		if completed_stage == 'pickup_open':
@@ -284,7 +318,7 @@ class MiddleAIControlNode(Node):
 		self.last_forwarded_vision_position = position
 		self.send_waypoint(
 			position,
-			self.closed_gripper_width_m,
+			self.open_gripper_width_m,
 			'vision',
 		)
 

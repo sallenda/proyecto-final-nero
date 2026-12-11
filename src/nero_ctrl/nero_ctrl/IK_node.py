@@ -14,6 +14,8 @@ from rosgraph_msgs.msg import Clock
 """This nodes handle the inverse kinematics calculation and send the reasult to
 the controller node and then to the indermediary node"""
 
+ARM_JOINT_NAMES = tuple(f'joint{index}' for index in range(1, 8))
+
 class InverseKinematicsNodeBodyJacobian(Node):
     def __init__(self):
         super().__init__('inverse_kinematics_node')
@@ -22,10 +24,12 @@ class InverseKinematicsNodeBodyJacobian(Node):
         #threads
         self.ik_condition = threading.Condition()
         self.pending_target = None
+        self.target_generation = 0
+        self.feedback_generation = 0
+        self.processed_feedback_generation = 0
+        self.cooldown_until = None
         self.stop_ik_thread = False
 
-        self.ik_thread = threading.Thread(target=self.ik_worker, daemon=True)
-        self.ik_thread.start()
         self.mujoco_lock = threading.Lock()
         # QoS profile 
         latch_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -36,6 +40,7 @@ class InverseKinematicsNodeBodyJacobian(Node):
         self.init_q = None
         self.init_vel = None
         self.current_q = None
+        self.feedback_joint_positions = {}
         self.model_path = None
         self.robot_data = None
         self.model = None
@@ -52,6 +57,20 @@ class InverseKinematicsNodeBodyJacobian(Node):
         #publishers
         self.publisher_state = self.create_publisher(Bool, 'inverse_kinematics_ready', latch_qos)
         self.publisher_result = self.create_publisher(JointState, 'ik/ik_result', latch_qos)
+        self.target_converged_publisher = self.create_publisher(
+            Bool,
+            '/ik/target_converged',
+            10,
+        )
+
+        self.declare_parameter('position_tolerance_m', 0.01)
+        self.declare_parameter('orientation_tolerance_rad', 0.05)
+        self.position_tolerance_m = float(
+            self.get_parameter('position_tolerance_m').value
+        )
+        self.orientation_tolerance_rad = float(
+            self.get_parameter('orientation_tolerance_rad').value
+        )
 
         ik_qos = QoSProfile(depth=10, durability=DurabilityPolicy.VOLATILE)
 
@@ -81,25 +100,96 @@ class InverseKinematicsNodeBodyJacobian(Node):
             model_path_qos,
         )
         self.init_subscription = self.create_subscription(Bool, 'start_running_nodes', self.start_running_nodes_callback, latch_qos)
+
+        self.ik_thread = threading.Thread(target=self.ik_worker, daemon=True)
+        self.ik_thread.start()
     
     
     def ik_worker(self):
         while rclpy.ok():
             with self.ik_condition:
-                self.ik_condition.wait_for(lambda: self.pending_target is not None or self.stop_ik_thread)
+                while not self.stop_ik_thread:
+                    now = time.monotonic()
+                    if self.cooldown_until is not None:
+                        if now < self.cooldown_until:
+                            self.ik_condition.wait(
+                                timeout=self.cooldown_until - now,
+                            )
+                            continue
+                        self.cooldown_until = None
+
+                    model_ready = (
+                        self.model is not None
+                        and self.robot_data is not None
+                        and self.ee_site_ids is not None
+                        and self.jacp is not None
+                        and self.jacr is not None
+                    )
+                    feedback_ready = (
+                        self.current_q is not None
+                        and self.feedback_generation
+                        > self.processed_feedback_generation
+                    )
+                    if self.pending_target is not None and model_ready and feedback_ready:
+                        target = self.pending_target.copy()
+                        target_generation = self.target_generation
+                        self.processed_feedback_generation = (
+                            self.feedback_generation
+                        )
+                        break
+                    self.ik_condition.wait()
+
                 if self.stop_ik_thread:
                     return
-                target = self.pending_target.copy()
-                self.pending_target = None
+
             with self.mujoco_lock:
-                if self.model is not None and self.robot_data is not None:
-                    self.calculate_inverse_kinematics(target)
+                result, reached = self.calculate_inverse_kinematics(target)
+            if result is None:
+                continue
+
+            with self.ik_condition:
+                if target_generation != self.target_generation:
+                    continue
+
+                if reached:
+                    self.pending_target = None
+                    self.cooldown_until = time.monotonic() + 3.0
+
+                result_msg = JointState()
+                result_msg.name = [
+                    'joint1', 'joint2', 'joint3', 'joint4',
+                    'joint5', 'joint6', 'joint7', 'gripper',
+                ]
+                result_msg.position = result.tolist()
+                result_msg.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+                self.publisher_result.publish(result_msg)
+
+                if reached:
+                    self.target_converged_publisher.publish(Bool(data=True))
+                    self.get_logger().info(
+                        'Measured arm pose reached the target; applying gripper '
+                        'target and waiting 3 seconds for the next target.'
+                    )
 
 
     def obj_point_callback(self, msg):
-        self.get_logger().info(f"Received object point: {msg.data}")
+        target = np.asarray(msg.data, dtype=float)
+        if target.shape != (7,) or not np.all(np.isfinite(target)):
+            self.get_logger().warning(
+                'Ignoring target; expected seven finite values '
+                '[x, y, z, roll, pitch, yaw, gripper].'
+            )
+            return
+
         with self.ik_condition:
-            self.pending_target = np.array(msg.data, dtype=float)
+            if (
+                self.cooldown_until is not None
+                and time.monotonic() < self.cooldown_until
+            ):
+                return
+            self.cooldown_until = None
+            self.pending_target = target
+            self.target_generation += 1
             self.ik_condition.notify()
 
     def start_running_nodes_callback(self, msg):
@@ -117,8 +207,27 @@ class InverseKinematicsNodeBodyJacobian(Node):
     def state_callback(self, msg):
         if not msg.position:
             return
+
+        feedback = dict(zip(msg.name, msg.position))
+        if all(name in feedback for name in ARM_JOINT_NAMES):
+            arm_positions = [feedback[name] for name in ARM_JOINT_NAMES]
+        elif len(msg.position) >= 7:
+            arm_positions = msg.position[:7]
+        else:
+            return
+
+        gripper_width = feedback.get(
+            'gripper',
+            self.current_q[7] if self.current_q is not None and len(self.current_q) > 7 else 0.0,
+        )
+        measured_q = np.asarray([*arm_positions, gripper_width], dtype=float)
+        if not np.all(np.isfinite(measured_q)):
+            return
+
+        feedback_velocities = dict(zip(msg.name, msg.velocity))
         with self.mujoco_lock:
-            self.current_q = np.array(msg.position, dtype=float)
+            self.current_q = measured_q
+            self.feedback_joint_positions = feedback
             if not self.init_pos_get:
                 self.get_logger().info('Robot is in initial state. Ready to receive target positions.')
                 self.init_q = self.current_q.copy()
@@ -126,12 +235,60 @@ class InverseKinematicsNodeBodyJacobian(Node):
                 self._try_assign_model_data()
 
             if self.robot_data is not None:
-                qpos_count = min(len(self.current_q), self.model.nq)
-                self.robot_data.qpos[:qpos_count] = self.current_q[:qpos_count]
-                if msg.velocity:
-                    qvel_count = min(len(msg.velocity), self.model.nv)
-                    self.robot_data.qvel[:qvel_count] = np.array(msg.velocity[:qvel_count])
+                qpos = self._feedback_to_model_qpos()
+                if qpos is not None:
+                    self.robot_data.qpos[:] = qpos
+                if feedback_velocities:
+                    qvel = self._feedback_to_model_qvel(feedback_velocities)
+                    self.robot_data.qvel[:] = qvel
                 mujoco.mj_forward(self.model, self.robot_data)
+        with self.ik_condition:
+            self.feedback_generation += 1
+            self.ik_condition.notify_all()
+
+    def _feedback_to_model_qpos(self):
+        qpos = self.robot_data.qpos.copy()
+        for index, name in enumerate(ARM_JOINT_NAMES):
+            joint_id = mujoco.mj_name2id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_JOINT,
+                name,
+            )
+            if joint_id < 0:
+                return None
+            qpos[self.model.jnt_qposadr[joint_id]] = self.current_q[index]
+
+        finger_names = ('gripper_joint1', 'gripper_joint2')
+        for index, name in enumerate(finger_names):
+            joint_id = mujoco.mj_name2id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_JOINT,
+                name,
+            )
+            if joint_id < 0:
+                continue
+            qpos_address = self.model.jnt_qposadr[joint_id]
+            if name in self.feedback_joint_positions:
+                qpos[qpos_address] = self.feedback_joint_positions[name]
+            elif index == 0:
+                qpos[qpos_address] = self.current_q[7] / 2.0
+            else:
+                qpos[qpos_address] = -self.current_q[7] / 2.0
+        return qpos
+
+    def _feedback_to_model_qvel(self, feedback_velocities):
+        qvel = np.zeros(self.model.nv)
+        for name in ARM_JOINT_NAMES + ('gripper_joint1', 'gripper_joint2'):
+            if name not in feedback_velocities:
+                continue
+            joint_id = mujoco.mj_name2id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_JOINT,
+                name,
+            )
+            if joint_id >= 0:
+                qvel[self.model.jnt_dofadr[joint_id]] = feedback_velocities[name]
+        return qvel
 
     # if needed and the rest of code is correct, you can use this to modify velocity, in the beginning of the system this can only be set by launch file
     def init_vel_callback(self, msg):
@@ -142,149 +299,119 @@ class InverseKinematicsNodeBodyJacobian(Node):
 
     # Math functions
     def calculate_inverse_kinematics(self, target_position):
-        self.get_logger().info(f"Calculating inverse kinematics for target position: {target_position}")
         if self.current_q is None:
             self.get_logger().error("Current joint positions are not available. Cannot perform inverse kinematics.")
-            return
+            return None, False
         if self.ee_site_ids is None or 'pinch_site' not in self.ee_site_ids:
             self.get_logger().error("End-effector site ID for 'pinch_site' is not available. Cannot perform inverse kinematics.")
-            return
+            return None, False
         if self.jacp is None or self.jacr is None:
             self.get_logger().error("Jacobian matrices are not initialized. Cannot perform inverse kinematics.")
-            return
-        if len(target_position) != 7:
+            return None, False
+        if target_position.shape != (7,) or not np.all(np.isfinite(target_position)):
             self.get_logger().error("Target position must be a 7-element array: [x, y, z, roll, pitch, yaw, gripper_position].")
-            return
-        # Get the target position and orientation
+            return None, False
+
         target_pos = target_position[:3]
         target_R = self.rpy_to_rotation_matrix(target_position[3:6])
-        gripper_position = target_position[6]
-        arm_dof_count = min(len(self.current_q), 7, self.model.nv)
+        target_gripper_width = np.clip(target_position[6], 0.0, 0.1)
+        measured_q = self.current_q.copy()
+        arm_joint_ids = [
+            mujoco.mj_name2id(
+                self.model,
+                mujoco.mjtObj.mjOBJ_JOINT,
+                name,
+            )
+            for name in ARM_JOINT_NAMES
+        ]
+        if any(joint_id < 0 for joint_id in arm_joint_ids):
+            self.get_logger().error('MuJoCo model or feedback does not contain seven arm joints.')
+            return None, False
 
-        q_copy = np.copy(self.robot_data.qpos[:])
-        q_copy[:arm_dof_count] = self.current_q[:arm_dof_count]
-        q_copy[7:] = np.nan_to_num(q_copy[7:], nan=0.0, posinf=0.0, neginf=0.0)
+        q_copy = self._feedback_to_model_qpos()
+        if q_copy is None:
+            return None, False
+        self.robot_data.qpos[:] = q_copy
+        mujoco.mj_forward(self.model, self.robot_data)
         ee_id = self.ee_site_ids['pinch_site']
 
-        # using Newton Raphson method
-        max_iter = 400
-        tolerance = 1e-4
-        alpha = 0.2 # 0.5
-        converged = False
+        current_pos = self.robot_data.site_xpos[ee_id].copy()
+        current_R = self.robot_data.site_xmat[ee_id].reshape(3, 3).copy()
+        e_v = target_pos - current_pos
+        R_err = target_R @ current_R.T
+        angle = np.arccos(np.clip((np.trace(R_err) - 1.0) / 2.0, -1.0, 1.0))
 
+        if angle > 1e-6:
+            axis = np.array([
+                R_err[2, 1] - R_err[1, 2],
+                R_err[0, 2] - R_err[2, 0],
+                R_err[1, 0] - R_err[0, 1],
+            ])
+            norm_axis = np.linalg.norm(axis)
+            axis = axis / norm_axis if norm_axis > 1e-6 else np.array([0.0, 0.0, 1.0])
+            e_omega = axis * angle
+        else:
+            e_omega = np.zeros(3)
+
+        if (
+            np.linalg.norm(e_v) <= self.position_tolerance_m
+            and np.linalg.norm(e_omega) <= self.orientation_tolerance_rad
+        ):
+            measured_arm_positions = [
+                q_copy[self.model.jnt_qposadr[joint_id]]
+                for joint_id in arm_joint_ids
+            ]
+            result = np.concatenate(
+                (measured_arm_positions, [target_gripper_width]),
+            )
+            self.get_logger().info(
+                'Measured end-effector pose is within target tolerances.'
+            )
+            return result, True
+
+        space_error = np.concatenate((e_v, e_omega))
         max_step_cartesian = 0.05
+        error_norm = np.linalg.norm(space_error)
+        if error_norm > max_step_cartesian:
+            space_error = space_error * (max_step_cartesian / error_norm)
+
+        mujoco.mj_jacSite(self.model, self.robot_data, self.jacp, self.jacr, ee_id)
+        arm_dof_indices = [
+            self.model.jnt_dofadr[joint_id]
+            for joint_id in arm_joint_ids
+        ]
+        jacobian = np.vstack((self.jacp, self.jacr))[:, arm_dof_indices]
+        if not np.all(np.isfinite(jacobian)):
+            self.get_logger().error('Jacobian contains NaN or Inf; command discarded.')
+            return None, False
+
+        adjoint = self.calculate_adj_matrix(current_R, current_pos)
+        body_jacobian = np.linalg.solve(adjoint, jacobian)
+        body_error = np.linalg.solve(adjoint, space_error)
+        delta_q = np.linalg.pinv(body_jacobian) @ body_error
         max_step_joint = 0.1
+        delta_norm = np.linalg.norm(delta_q)
+        if delta_norm > max_step_joint:
+            delta_q *= max_step_joint / delta_norm
 
-        arm_joint_ranges = self.model.jnt_range[:arm_dof_count]
-
-        for i in range(max_iter):
-            self.robot_data.qpos[:] = q_copy
-            mujoco.mj_forward(self.model, self.robot_data)
-
-            current_pos = self.robot_data.site_xpos[ee_id]
-            current_R = self.robot_data.site_xmat[ee_id].reshape(3, 3)
-
-            # Calculate error
-            e_v = target_pos - current_pos
-            R_err = target_R @ current_R.T
-            angle = np.arccos(np.clip((np.trace(R_err) - 1) / 2.0, -1.0, 1.0)) #help of gemini :)
-            if angle > 1e-6:
-                axis = np.array([
-                    R_err[2, 1] - R_err[1, 2],
-                    R_err[0, 2] - R_err[2, 0],
-                    R_err[1, 0] - R_err[0, 1]
-                ])
-                norm_axis = np.linalg.norm(axis)
-                axis = axis / norm_axis if norm_axis > 1e-6 else np.array([0.0, 0.0, 1.0])
-                e_omega = axis * angle
-            else:
-                e_omega = np.zeros(3)
-
-            space_error = np.concatenate((e_v, e_omega)) # Twist
-
-            # end condition
-            if np.linalg.norm(space_error) < tolerance:
-                converged = True
-                self.get_logger().info(f"Inverse kinematics converged in {i} iterations.")
-                break
-            # limit error to avoid large jumps
-            if np.linalg.norm(space_error) > max_step_cartesian:
-                space_error = (space_error / np.linalg.norm(space_error)) * max_step_cartesian
-
-            # Calculate Jacobian
-            mujoco.mj_jacSite(self.model, self.robot_data, self.jacp, self.jacr, ee_id)
-            J = np.vstack((self.jacp, self.jacr))[:, :arm_dof_count]
-
-            #build adj matrix
-            Ad_T = self.calculate_adj_matrix(current_R, current_pos)
-            # inverse
-            Ad_T_inv = np.linalg.inv(Ad_T)
-            #jacobian of the body
-            J_b = Ad_T_inv @ J
-
-            body_error = Ad_T_inv @ space_error
-
-            #NaN verification
-            if not np.all(np.isfinite(J)):
-                self.get_logger().error("Jacobian contains NaN or Inf values. IK result discarded.")
-                return
-
-            # Calculate the pseudo-inverse of the body Jacobian
-            J_pseudo_inv = np.linalg.pinv(J_b)
-            delta_q = J_pseudo_inv @ body_error
-
-            # singularity protection
-            norm_delta_q = np.linalg.norm(delta_q)
-            if norm_delta_q > max_step_joint:
-                delta_q = (delta_q / norm_delta_q) * max_step_joint
-
-            q_copy[:arm_dof_count] += delta_q * alpha
-            q_copy[:arm_dof_count] = np.clip(
-                q_copy[:arm_dof_count],
-                arm_joint_ranges[:, 0],
-                arm_joint_ranges[:, 1],
+        for delta, joint_id in zip(delta_q, arm_joint_ids):
+            qpos_address = self.model.jnt_qposadr[joint_id]
+            joint_range = self.model.jnt_range[joint_id]
+            q_copy[qpos_address] = np.clip(
+                q_copy[qpos_address] + delta * 0.2,
+                joint_range[0],
+                joint_range[1],
             )
-            # self.get_logger().info(f"jacp {self.jacp}, jacr {self.jacr}, J {J}, J_b {J_b}, ")
-            if not np.all(np.isfinite(q_copy)):
-                self.get_logger().error("IK produced a non-finite joint position; command was discarded.")
-                return
-            self.robot_data.qpos[:] = q_copy
-            mujoco.mj_forward(self.model, self.robot_data)
-            final_position_error = np.linalg.norm(
-                target_pos - self.robot_data.site_xpos[ee_id]
-            )
-            final_rotation = self.robot_data.site_xmat[ee_id].reshape(3, 3)
-            final_rotation_error = target_R @ final_rotation.T
-            final_angle_error = np.arccos(np.clip(
-                (np.trace(final_rotation_error) - 1.0) / 2.0,
-                -1.0,
-                1.0,
-            ))
-            #eliminar el converged
-            self.robot_data.qpos[:arm_dof_count] = self.current_q[:arm_dof_count]
-            mujoco.mj_forward(self.model, self.robot_data)
+        arm_command = [
+            q_copy[self.model.jnt_qposadr[joint_id]]
+            for joint_id in arm_joint_ids
+        ]
+        result = np.concatenate((arm_command, [measured_q[7]]))
+        if not np.all(np.isfinite(result)):
+            self.get_logger().error('IK produced a non-finite command; discarded.')
+            return None, False
 
-            #publish the result
-            # The physical gripper command is its full opening width in meters.
-            gripper_position = np.clip(gripper_position, 0.0, 0.1)
-            command = np.concatenate((q_copy[:7], [gripper_position]))
-            if not np.all(np.isfinite(command)):
-                self.get_logger().error("IK result is invalid and will not be published.")
-                return
-
-            result_msg = JointState()
-            result_msg.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-            data = command.tolist()
-            result_msg.position = data
-            effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-            result_msg.effort = effort
-            self.publisher_result.publish(result_msg)
-            self.get_logger().info(f"Published inverse kinematics result: {result_msg.position}")
-            
-            self.robot_data.qpos[:arm_dof_count] = self.current_q[:arm_dof_count]
-            mujoco.mj_forward(self.model, self.robot_data)
-
-            time.sleep(0.01)  # Small delay to ensure the message is sent before the next iteration
+        return result, False
 
 
 
@@ -331,8 +458,10 @@ class InverseKinematicsNodeBodyJacobian(Node):
 
     def assign_model_data(self, init_q, init_vel):
         if self.model is not None and self.robot_data is not None:
-            qpos = np.zeros(self.model.nq)
-            qpos[:min(len(init_q), self.model.nq)] = init_q[:self.model.nq]
+            self.current_q = np.asarray(init_q, dtype=float)
+            qpos = self._feedback_to_model_qpos()
+            if qpos is None:
+                return False
             qvel = np.zeros(self.model.nv)
             if init_vel is not None:
                 qvel[:min(len(init_vel), self.model.nv)] = init_vel[:self.model.nv]
@@ -359,11 +488,14 @@ class InverseKinematicsNodeBodyJacobian(Node):
 
     def get_model_callback(self, msg):
         if msg.data:
-            self.model_path = msg.data
-            self.model = mujoco.MjModel.from_xml_path(self.model_path)
-            self.robot_data = mujoco.MjData(self.model)
-            self.get_logger().info(f'Model path received: {self.model_path}')
-            self._try_assign_model_data()
+            with self.mujoco_lock:
+                self.model_path = msg.data
+                self.model = mujoco.MjModel.from_xml_path(self.model_path)
+                self.robot_data = mujoco.MjData(self.model)
+                self.get_logger().info(f'Model path received: {self.model_path}')
+                self._try_assign_model_data()
+            with self.ik_condition:
+                self.ik_condition.notify_all()
 
     # def joint_state_callback(self, msg):
     #     # self.get_logger().info(f"Received joint state: {msg.position}")
