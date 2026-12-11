@@ -127,6 +127,34 @@ ros2 topic pub --once /input_obj_position std_msgs/msg/Float64MultiArray \
   "{data: [-0.235, -0.325, 0.35, -95.0, 74.0, -179.0, 0.02]}"
 
 
+## T1:
+cd ~/Projects/proyecto-final-nero/src/mujoco/agilex_arm/agilex_nero
+source /opt/ros/jazzy/setup.bash
+export PYGLFW_LIBRARY_VARIANT=x11
+export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
+source ~/Projects/proyecto-final-nero/install/setup.bash
+python3 sim_cinta_mujoco_node.py
+
+
+
+## T2:
+cd ~/Projects/proyecto-final-nero
+source /opt/ros/jazzy/setup.bash
+export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
+source install/setup.bash
+ros2 run nero_ctrl main_node &
+ros2 run nero_ctrl ik_node &
+ros2 run nero_ctrl can_module
+
+# (Para cerrar los tres nodos en segundo plano al terminar, presiona Ctrl + C y ejecuta pkill -f "nero_ctrl")
+
+
+
+## T3:
+cd ~/Projects/proyecto-final-nero/src/mujoco/agilex_arm/agilex_nero
+source /opt/ros/jazzy/setup.bash
+source ~/Projects/proyecto-final-nero/install/setup.bash
+python3 piramide_fsm_node.py --ros-args -p rx:=180.0 -p ry:=0.0 -p rz:=0.0
 
 
 
