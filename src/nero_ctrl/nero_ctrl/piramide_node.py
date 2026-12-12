@@ -174,6 +174,9 @@ class PiramideNode(Node):
         self.pos_tol = float(dp('pos_tol', 0.01).value)
         self.settle_max = float(dp('settle_max', 3.0).value)
         self.startup_delay = float(dp('startup_delay', 4.0).value)
+        # Primer movimiento EN ESPACIO ARTICULAR hasta una configuracion buena sobre la cinta
+        # (la IK cartesiana desde una pose cualquiera gira la muneca por caminos largos).
+        self.joint_speed = float(dp('joint_speed', 0.3).value)   # rad/s, articulacion mas rapida
         # Prueba en seco (laboratorio, sin cubos): recorre agarre y destinos con pausas para medir.
         self.dry_run = bool(dp('prueba_seco', False).value)
         self.dry_pause = float(dp('pausa_s', 4.0).value)
@@ -230,6 +233,7 @@ class PiramideNode(Node):
         self.first_fb = None
         self.still_since = None
         self.q_cmd = None
+        self.jmove = None
         self.width = self.gripper_open
         self.state = None
         self.t_state = 0.0
@@ -420,13 +424,41 @@ class PiramideNode(Node):
             if not self._ready(now):
                 return
             self.q_cmd = self.q_meas.copy()
-            self.tik.reset(self.q_cmd)
             self._set_gripper(self.gripper_open)
-            if self.dry_run:
-                self._start_dry_run()
-            else:
-                self._go(self.p_wait_hi, self.p_grasp)
-                self._set_state('A_ESPERA')
+            q_home = self._home_config()
+            if q_home is None:
+                self.get_logger().error('No hay solucion de IK para el punto sobre la cinta '
+                                        f'{np.round(self.p_wait_hi + self.off, 3).tolist()}: '
+                                        'el brazo no se mueve.')
+                self.q_cmd = None
+                self.tik = None      # no reintentar en cada tick
+                return
+            dq = float(np.max(np.abs(q_home - self.q_cmd)))
+            T = max(2.0, dq / max(self.joint_speed, 1e-3))
+            # La busqueda de la configuracion tarda unos segundos: el reloj parte DESPUES.
+            now = self._now()
+            self.jmove = (self.q_cmd.copy(), q_home, now, T)
+            self.seg = None
+            self.get_logger().info(
+                f'Movimiento inicial en espacio articular ({T:.1f} s): '
+                f'{np.round(self.q_cmd, 2).tolist()} -> {np.round(q_home, 2).tolist()}')
+            self._set_state('A_INICIO')
+
+        if self.state == 'A_INICIO':
+            q0, q1, t0, T = self.jmove
+            s = smoothstep((now - t0) / T)
+            self.q_cmd = q0 + (q1 - q0) * s
+            if now - t0 >= T and (float(np.max(np.abs(self.q_meas - q1))) < 0.05
+                                  or now - t0 > T + self.settle_max):
+                self.tik.reset(q1)
+                self.q_cmd = q1.copy()
+                if self.dry_run:
+                    self._start_dry_run()
+                else:
+                    self._go(self.p_grasp)
+                    self._set_state('A_ESPERA')
+            self._publish_move_j(self.q_cmd)
+            return
 
         self._step_fsm(now)
 
@@ -437,6 +469,30 @@ class PiramideNode(Node):
             self.q_cmd = np.clip(self.q_cmd + step, self.tik.lo, self.tik.hi)
             self.tik.reset(self.q_cmd)
         self._publish_move_j(self.q_cmd)
+
+    def _home_config(self, n_seeds=30):
+        """Configuracion para p_wait_hi con la R fija, la mas alejada de los limites articulares
+        (semillas deterministas + la pose actual). None si no hay solucion."""
+        rng = np.random.default_rng(0)
+        lo, hi = self.tik.lo, self.tik.hi
+        seeds = [self.q_meas.copy()] + [rng.uniform(lo * 0.8, hi * 0.8) for _ in range(n_seeds)]
+        best, best_m = None, -np.inf
+        target = self.p_wait_hi + self.off
+        for q0 in seeds:
+            self.tik.reset(q0)
+            err = np.inf
+            for _ in range(20):
+                q, err = self.tik.solve(target, self.R, iters=30)
+                if err < 1e-5:
+                    break
+            if err < 1e-4:
+                m = float(np.min(np.minimum(q - lo, hi - q)))
+                if m > best_m:
+                    best, best_m = q.copy(), m
+        if best is not None:
+            self.get_logger().info(f'Configuracion sobre la cinta: margen a los limites '
+                                   f'{best_m:.2f} rad')
+        return best
 
     def _start_dry_run(self):
         pts = [('sobre la espera', self.p_wait_hi, self.speed),

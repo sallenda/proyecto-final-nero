@@ -61,6 +61,7 @@ MODE_DEFAULTS = {
     'cube_speed':    ('0.07', '0.0'),
     'estimator':     ('simple', 'robust'),
     'dq_max':        ('0.08', '0.03'),
+    'joint_speed':   ('0.6', '0.3'),
     'move_speed':    ('0.10', '0.06'),
     'slow_speed':    ('0.03', '0.02'),
     'close_lead':    ('0.10', '0.15'),
@@ -175,6 +176,7 @@ def launch_setup(context, *args, **kwargs):
             'close_lead': float(mode_arg('close_lead')),
             'follow_close': arg('follow_close') == 'true',
             'dq_max': float(mode_arg('dq_max')),
+            'joint_speed': float(mode_arg('joint_speed')),
             'move_speed': float(mode_arg('move_speed')),
             'slow_speed': float(mode_arg('slow_speed')),
             'estimator': mode_arg('estimator'),
@@ -226,6 +228,7 @@ def generate_launch_description():
                               description='Acompanar al cubo mientras cierran los dedos'),
         # --- movimiento ---
         mode_dependent('dq_max', 'Paso maximo por joint y por tick (rad, a 50 Hz)'),
+        mode_dependent('joint_speed', 'Velocidad del movimiento inicial articular (rad/s)'),
         mode_dependent('move_speed', 'Velocidad cartesiana de traslado (m/s)'),
         mode_dependent('slow_speed', 'Velocidad de aproximacion / bajada final (m/s)'),
         # --- estimador / sensor ---
