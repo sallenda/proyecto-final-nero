@@ -60,12 +60,12 @@ BASE_BODY = 'base_link'
 
 # Centros de los cubos de la piramide [x, y, z] (z sobre la mesa). Numeracion original.
 DESTINOS = [
-    [-0.165, 0.420, 0.025],  # 1: nivel 1
-    [-0.165, 0.480, 0.025],  # 2: nivel 1
-    [-0.165, 0.540, 0.025],  # 3: nivel 1
-    [-0.165, 0.510, 0.075],  # 4: nivel 2
-    [-0.165, 0.450, 0.075],  # 5: nivel 2
-    [-0.165, 0.480, 0.125],  # 6: nivel 3
+    [-0.165, 0.340, 0.025],  # 1: nivel 1
+    [-0.165, 0.400, 0.025],  # 2: nivel 1
+    [-0.165, 0.460, 0.025],  # 3: nivel 1
+    [-0.165, 0.430, 0.075],  # 4: nivel 2
+    [-0.165, 0.370, 0.075],  # 5: nivel 2
+    [-0.165, 0.400, 0.125],  # 6: nivel 3
 ]
 ORDEN = [3, 2, 1, 4, 5, 6]   # de lejos a cerca (1-based, como DESTINOS)
 

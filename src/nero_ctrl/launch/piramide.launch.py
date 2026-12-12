@@ -57,7 +57,7 @@ MODE_DEFAULTS = {
     'z_mesa':        (f'{-SIM_BASE_Z:.3f}', '0.0'),
     'cube_dir':      ('1', '1'),
     'sensor_offset': ('0.445', '0.445'),
-    'cube_speed':    ('0.1', '0.0'),
+    'cube_speed':    ('0.25', '0.0'),
     'estimator':     ('simple', 'robust'),
     'dq_max':        ('0.08', '0.03'),
     'move_speed':    ('0.10', '0.06'),
