@@ -1,11 +1,38 @@
 # Real:
 cd /home/ubuntu/Projects/proyecto-final-nero
-ros2 launch nero_ctrl piramide.launch.py
+ros2 launch nero_ctrl piramide.launch.py 'rviz:=false'
 
 # Probar cambios:
 cd ~/Projects/proyecto-final-nero
+colcon build --packages-select nero_ctrl --symlink-install
 source install/setup.bash
-ros2 launch src/nero_ctrl/launch/piramide.launch.py
+ros2 launch nero_ctrl piramide.launch.py 'rviz:=false'
+
+# Pirámide:
+DESTINOS = [
+    [-0.165, 0.345, 0.025],  # 1: nivel 1
+    [-0.165, 0.400, 0.025],  # 2: nivel 1
+    [-0.165, 0.455, 0.025],  # 3: nivel 1
+    [-0.165, 0.4325, 0.075],  # 4: nivel 2
+    [-0.165, 0.3675, 0.075],  # 5: nivel 2
+    [-0.165, 0.400, 0.125],  # 6: nivel 3
+]
+ORDEN = [3, 2, 1, 4, 5, 6]   # de lejos a cerca (1-based, como DESTINOS)
+
+
+DESTINOS = [
+    [-0.165, 0.399, 0.135],  # 1: nivel 1
+    [-0.165, 0.400, 0.080],   # 2: nivel 1
+    [-0.165, 0.400, 0.025],  # 3: nivel 1
+    [-0.165, 0.398, 0.190],  # 4: nivel 2
+    [-0.165, 0.400, 0.245],  # 5: nivel 2
+    [-0.165, 0.368, 0.300],  # 6: nivel 3
+]
+ORDEN = [3, 2, 1, 4, 5, 6]
+
+
+
+
 
 
 La pirámide ya se arma completa en simulación: 6 de 6 cubos agarrados en movimiento al primer intento, con un error final de 2.9 mm de media (4.5 mm de máximo) respecto a los destinos. En el robot real todavía no está probado.

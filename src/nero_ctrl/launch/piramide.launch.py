@@ -48,7 +48,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 SIM_BASE_Z = 0.013      # altura de base_link sobre el piso en la escena (nero_arm.xml)
-SIM_BELT_TOP = 0.064    # superficie de la banda en cinta.xml (marco de la cinta)
+SIM_BELT_TOP = 0.068    # superficie de la banda en cinta.xml (marco de la cinta)
 
 # (simulacion, real). Vacio en la linea de comando = este valor.
 MODE_DEFAULTS = {
@@ -57,7 +57,7 @@ MODE_DEFAULTS = {
     'z_mesa':        (f'{-SIM_BASE_Z:.3f}', '0.0'),
     'cube_dir':      ('1', '1'),
     'sensor_offset': ('0.445', '0.445'),
-    'cube_speed':    ('0.25', '0.0'),
+    'cube_speed':    ('0.07', '0.0'),
     'estimator':     ('simple', 'robust'),
     'dq_max':        ('0.08', '0.03'),
     'move_speed':    ('0.10', '0.06'),
