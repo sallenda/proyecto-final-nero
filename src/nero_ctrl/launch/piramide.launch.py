@@ -30,7 +30,7 @@ Ejemplos:
       ros2 topic pub --once /cube/spawn std_msgs/msg/Empty "{}"
   ros2 launch nero_ctrl piramide.launch.py real:=true prueba_seco:=true z_offset:=0.03   # 1a prueba
   ros2 launch nero_ctrl piramide.launch.py real:=true
-  ros2 launch nero_ctrl piramide.launch.py real:=true close_lead:=0.25 intercept_s:=0.10
+  ros2 launch nero_ctrl piramide.launch.py real:=true figura:=torre close_lead:=0.30 intercept_s:=0.10
 
 En otra terminal:
   ros2 topic echo /piramide/estado

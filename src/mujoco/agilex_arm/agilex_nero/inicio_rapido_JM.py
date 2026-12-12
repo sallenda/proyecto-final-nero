@@ -92,6 +92,8 @@ ros2 service call /enable_agx_arm std_srvs/srv/SetBool "{data: false}"
 
 # Cinemática inversa: desde ceroros2 topic pub --once /input_obj_position std_msgs/msg/Float64MultiArray \
   "{data: [-0.35, 0.0, 0.22, -99.0, 79.0, -179.0, 0.04]}"
+ros2 topic pub --once /control/move_j sensor_msgs/msg/JointState \
+  "{name: [joint1, joint2, joint3, joint4, joint5, joint6, joint7, gripper], position: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], effort: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"
 
 cd ~/Projects/proyecto-final-nero
 source /opt/ros/jazzy/setup.bash
@@ -133,3 +135,25 @@ python3 codigo_piramide.py
 source ~/Projects/proyecto-final-nero/install/setup.bash
 ros2 topic pub --once /input_obj_position std_msgs/msg/Float64MultiArray \
   "{data: [-0.235, -0.325, 0.35, -95.0, 74.0, -179.0, 0.02]}"
+
+
+
+
+
+# Inicio rápido ahora si que si final
+
+cd ~/Projects/proyecto-final-nero
+source /opt/ros/jazzy/setup.bash
+export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
+source install/setup.bash
+
+bash can_activate.sh
+
+ros2 launch nero_ctrl nero_can_ctrl_ik.launch.py
+
+
+ros2 topic pub --once /control/move_j sensor_msgs/msg/JointState \
+  "{name: [joint1, joint2, joint3, joint4, joint5, joint6, joint7, gripper], position: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], effort: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"
+
+
+ros2 launch nero_ctrl piramide.launch.py real:=true figura:=torre close_lead:=0.30 intercept_s:=0.10
