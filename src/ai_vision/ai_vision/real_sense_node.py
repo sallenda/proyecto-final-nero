@@ -1,146 +1,89 @@
 #!/usr/bin/env python3
-import os
+"""Relay synchronized RGB, aligned depth, and CameraInfo from RealSense."""
+
+import copy
+
+import message_filters
+
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image, CameraInfo
-from geometry_msgs.msg import PointStamped
-from cv_bridge import CvBridge
-import cv2
-import mediapipe as mp
-from mediapipe.tasks import python as mp_tasks
-from mediapipe.tasks.python import vision
-import numpy as np
 
-"""
-ros2 launch realsense2_camera rs_launch.py \
-  align_depth.enable:=true \
-  rgb_camera.color_profile:=640x480x30 \
-  depth_module.depth_profile:=640x480x30
-"""
-class ClosestHandTrackerNode(Node):
+from sensor_msgs.msg import CameraInfo, Image
+
+
+class RealSenseRelayNode(Node):
+    """Republish synchronized RGB and aligned depth with matching timestamps."""
+
     def __init__(self):
-        super().__init__('closest_hand_tracker_node')
-        self.bridge = CvBridge()
+        super().__init__('realsense_relay_node')
 
-        # Parámetros de filtrado espacial (en metros)
-        self.min_distance_m = 0.15
-        self.max_distance_m = 1.50
+        self.declare_parameter('sync_slop', 0.03)
+        self.declare_parameter('sync_queue_size', 10)
+        slop = float(self.get_parameter('sync_slop').value)
+        queue_size = int(self.get_parameter('sync_queue_size').value)
 
-        # Cargar modelo HandLandmarker (MediaPipe Tasks API >= 0.10.30 / 1.3.0)
-        model_path = os.path.expanduser('~/models/hand_landmarker.task')
-        base_options = mp_tasks.BaseOptions(model_asset_path=model_path)
-        options = vision.HandLandmarkerOptions(
-            base_options=base_options,
-            running_mode=vision.RunningMode.IMAGE,
-            num_hands=4,
-            min_hand_detection_confidence=0.6,
-            min_tracking_confidence=0.5,
+        self.rgb_pub = self.create_publisher(
+            Image,
+            'camera/image',
+            qos_profile_sensor_data,
         )
-        self.detector = vision.HandLandmarker.create_from_options(options)
+        self.depth_pub = self.create_publisher(
+            Image,
+            'camera/aligned_depth',
+            qos_profile_sensor_data,
+        )
+        self.info_pub = self.create_publisher(
+            CameraInfo,
+            'camera/camera_info',
+            qos_profile_sensor_data,
+        )
 
-        self.latest_depth = None
-        self.intrinsics = None  # (fx, fy, cx, cy)
-
-        self.hand_pub = self.create_publisher(PointStamped, '/closest_hand_point', 10)
-
-        self.create_subscription(
+        self.color_sub = message_filters.Subscriber(
+            self,
             Image,
             '/camera/camera/color/image_raw',
-            self.color_callback,
-            qos_profile_sensor_data,
+            qos_profile=qos_profile_sensor_data,
         )
-        self.create_subscription(
+        self.depth_sub = message_filters.Subscriber(
+            self,
             Image,
             '/camera/camera/aligned_depth_to_color/image_raw',
-            self.depth_callback,
-            qos_profile_sensor_data,
+            qos_profile=qos_profile_sensor_data,
         )
-        self.create_subscription(
+        self.synchronizer = message_filters.ApproximateTimeSynchronizer(
+            [self.color_sub, self.depth_sub],
+            queue_size=queue_size,
+            slop=slop,
+        )
+        self.synchronizer.registerCallback(self.rgbd_callback)
+
+        self.info_sub = self.create_subscription(
             CameraInfo,
             '/camera/camera/color/camera_info',
             self.info_callback,
             qos_profile_sensor_data,
         )
 
-        self.get_logger().info('Nodo de seguimiento de mano más cercana iniciado (MediaPipe Tasks).')
+        self.get_logger().info(
+            'RealSense relay iniciado: publicando camera/image, '
+            'camera/aligned_depth y camera/camera_info.'
+        )
 
     def info_callback(self, msg: CameraInfo):
-        if self.intrinsics is None:
-            self.intrinsics = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
-            self.get_logger().info('Parámetros intrínsecos de la cámara cargados.')
+        self.info_pub.publish(msg)
 
-    def depth_callback(self, msg: Image):
-        self.latest_depth = self.bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
+    def rgbd_callback(self, color_msg: Image, depth_msg: Image):
+        aligned_depth_msg = copy.copy(depth_msg)
+        aligned_depth_msg.header = copy.deepcopy(color_msg.header)
 
-    def get_robust_depth_m(self, u: int, v: int, patch_radius: int = 2):
-        if self.latest_depth is None:
-            return None
-
-        h, w = self.latest_depth.shape
-        u_min = max(0, u - patch_radius)
-        u_max = min(w, u + patch_radius + 1)
-        v_min = max(0, v - patch_radius)
-        v_max = min(h, v + patch_radius + 1)
-
-        patch = self.latest_depth[v_min:v_max, u_min:u_max]
-        valid_depths = patch[patch > 0]
-
-        if valid_depths.size == 0:
-            return None
-
-        return float(np.median(valid_depths)) / 1000.0
-
-    def color_callback(self, msg: Image):
-        if self.latest_depth is None or self.intrinsics is None:
-            return
-
-        bgr_image = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
-        rgb_image = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
-        h, w, _ = rgb_image.shape
-
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_image)
-        detection_result = self.detector.detect(mp_image)
-
-        if not detection_result.hand_landmarks:
-            return
-
-        closest_hand_3d = None
-        min_z = float('inf')
-        fx, fy, cx, cy = self.intrinsics
-
-        for hand_landmarks in detection_result.hand_landmarks:
-            # Landmark 9 = nudillo central (centro estable de la palma)
-            palm = hand_landmarks[9]
-            u = int(np.clip(palm.x * w, 0, w - 1))
-            v = int(np.clip(palm.y * h, 0, h - 1))
-
-            z = self.get_robust_depth_m(u, v)
-            if z is None:
-                continue
-
-            if self.min_distance_m <= z <= self.max_distance_m and z < min_z:
-                min_z = z
-                x = (u - cx) * z / fx
-                y = (v - cy) * z / fy
-                closest_hand_3d = (x, y, z)
-
-        if closest_hand_3d is not None:
-            point_msg = PointStamped()
-            point_msg.header = msg.header
-            point_msg.point.x = closest_hand_3d[0]
-            point_msg.point.y = closest_hand_3d[1]
-            point_msg.point.z = closest_hand_3d[2]
-            self.hand_pub.publish(point_msg)
-
-    def destroy_node(self):
-        self.detector.close()
-        super().destroy_node()
+        self.depth_pub.publish(aligned_depth_msg)
+        self.rgb_pub.publish(color_msg)
 
 
 def main(args=None):
     rclpy.init(args=args)
-    node = ClosestHandTrackerNode()
+    node = RealSenseRelayNode()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
@@ -152,6 +95,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-# Coded with Gemini
-
-#out /closest_hand_point (PointStamped) Coordenada 3D (X, Y, Z) en metros
