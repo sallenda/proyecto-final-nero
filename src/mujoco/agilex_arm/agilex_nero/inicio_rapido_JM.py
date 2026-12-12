@@ -46,6 +46,9 @@ ros2 service call /enable_agx_arm std_srvs/srv/SetBool "{data: false}"
 cd /Projects/proyecto-final-nero
 colcon build --packages-select nero_ctrl
 source /opt/ros/jazzy/setup.bash
+source install/setup.bashcd /Projects/proyecto-final-nero
+colcon build --packages-select nero_ctrl
+source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 
 ros2 launch nero_ctrl nero_calibration.launch.py \
@@ -57,7 +60,10 @@ ros2 launch nero_ctrl nero_calibration.launch.py \
 # Terminar de calibrar
 ros2 service call /calibrate_joint std_srvs/srv/Trigger "{}"
 
-
+cd /Projects/proyecto-final-nero
+colcon build --packages-select nero_ctrl
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
 
 #Luego, actvar:
 cd ~/Projects/proyecto-final-nero
@@ -84,7 +90,9 @@ ros2 service call /enable_agx_arm std_srvs/srv/SetBool "{data: false}"
 
 
 
-# Cinemática inversa: desde cero
+# Cinemática inversa: desde ceroros2 topic pub --once /input_obj_position std_msgs/msg/Float64MultiArray \
+  "{data: [-0.35, 0.0, 0.22, -99.0, 79.0, -179.0, 0.04]}"
+
 cd ~/Projects/proyecto-final-nero
 source /opt/ros/jazzy/setup.bash
 export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
