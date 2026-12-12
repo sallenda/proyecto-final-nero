@@ -73,10 +73,8 @@ coordenadas XYZ; cada camara necesita su propia lista de pixeles.
   pantalla es otra, pasar `display:=<display>`.
 - [ ] Para usar pesos `.pt` u otra ubicacion, pasar `model_path:=<ruta>` al
   launch de prueba.
-- [ ] Lanzar RealSense con profundidad alineada al color
-  (`align_depth.enable:=true`).
-- [ ] Confirmar que estan activos los nodos de webcam, YOLO y RealSense, y que
-  publican en los topicos esperados por `geometry_node.py`.
+- [ ] El pipeline de profundidad inicia el driver RealSense con profundidad
+  alineada al color y el relay, YOLO y el extractor.
 
 ## 6. Compilar y comprobar la salida
 
@@ -84,6 +82,12 @@ coordenadas XYZ; cada camara necesita su propia lista de pixeles.
   detiene si falta alguno.
 - [ ] Compilar: `colcon build --packages-select ai_vision`.
 - [ ] Cargar el workspace: `source install/setup.bash`.
+- [ ] Conectar la D435 y arrancar el driver, relay, YOLO y extractor:
+  `ros2 launch ai_vision hand_depth_pipeline.launch.py`.
+- [ ] Para usar otro modelo YOLO, pasar
+  `model_path:=<ruta_al_modelo>` al launch.
+- [ ] Revisar `/closest_hand_point` (`geometry_msgs/PointStamped`) para la
+  coordenada 3D de la mano.
 - [ ] Ejecutar `ros2 run ai_vision geometry_node`.
 - [ ] Revisar `/object/position` (`geometry_msgs/PointStamped`); por defecto el
   marco de salida es `base_link`.

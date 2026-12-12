@@ -15,11 +15,12 @@ import os
 
 def generate_launch_description():
     can_usb_address = LaunchConfiguration("can_usb_address")
+    agx_arm_share = get_package_share_directory("agx_arm_ctrl")
 
     can_activate = ExecuteProcess(
         cmd=[
             "bash",
-            "/home/ubuntu/Projects/agx_arm_ws/src/agx_arm_ros/scripts/can_activate.sh",
+            os.path.join(agx_arm_share, "scripts", "can_activate.sh"),
             "can0",
             "1000000",
             can_usb_address,
@@ -41,7 +42,7 @@ def generate_launch_description():
     agx_arm_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(
-                get_package_share_directory("agx_arm_ctrl"),
+                agx_arm_share,
                 "launch",
                 "start_single_agx_arm.launch.py",
             )

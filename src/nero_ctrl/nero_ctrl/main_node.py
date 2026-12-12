@@ -18,7 +18,7 @@ class MainNode(Node):
         # atributes
         self.timer_pr = 0.01 # 100Hz
         self.start_sent = False
-        self.model_path = os.path.expanduser('~/Projects/iPre_nero/src/models_for_simulation/agilex_nero/scene.xml')
+        self.model_path = os.path.expanduser('/home/mikson16/Projects/proyecto-final-nero/src/models_for_simulation/agilex_nero/scene.xml')
         model_path_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         input_obj_qos = QoSProfile(depth=10)
         

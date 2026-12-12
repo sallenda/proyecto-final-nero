@@ -33,6 +33,7 @@ setup(
             'controller_node = nero_ctrl.controller_node:main',
 			'ik_node = nero_ctrl.IK_node:main',
 			'calibration_node = nero_ctrl.calibration_module:main',
+			'mid = nero_ctrl.mid:main'
 		],
 	},
 )

@@ -56,6 +56,7 @@ setup(
             'web_cam_node = ai_vision.web_cam_node:main',
             'real_sense_node = ai_vision.real_sense_node:main',
             'yolo_node = ai_vision.yolo_node:main',
+            'depth_extractor = ai_vision.depth_extractor:main',
             'geometry_node = ai_vision.geometry_node:main',
         ],
     },

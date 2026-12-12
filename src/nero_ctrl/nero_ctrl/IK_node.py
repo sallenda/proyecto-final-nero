@@ -52,6 +52,7 @@ class InverseKinematicsNodeBodyJacobian(Node):
         #publishers
         self.publisher_state = self.create_publisher(Bool, 'inverse_kinematics_ready', latch_qos)
         self.publisher_result = self.create_publisher(JointState, 'ik/ik_result', latch_qos)
+        self.pub_llegue = self.create_publisher(Bool, "llegue", 1)
 
         ik_qos = QoSProfile(depth=10, durability=DurabilityPolicy.VOLATILE)
 
@@ -284,6 +285,9 @@ class InverseKinematicsNodeBodyJacobian(Node):
             mujoco.mj_forward(self.model, self.robot_data)
 
             time.sleep(0.01)  # Small delay to ensure the message is sent before the next iteration
+        
+        self.pub_llegue.publish(Bool(data=True)) # nombrer del topico + "llegue"
+        self.get_logger().info("Published /llegue message indicating IK computation is complete.")
 
 
 
