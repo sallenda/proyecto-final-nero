@@ -24,7 +24,8 @@ hacia +y (cube_dir = +1), sensor 5 cm antes del borde de entrada (sensor_offset 
 La simulacion usa la misma geometria.
 
 Ejemplos:
-  ros2 launch nero_ctrl piramide.launch.py                          # simulacion
+  ros2 launch nero_ctrl piramide.launch.py                          # simulacion (piramide)
+  ros2 launch nero_ctrl piramide.launch.py figura:=torre            # torre
   ros2 launch nero_ctrl piramide.launch.py manual_spawn:=true       # cubos a mano:
       ros2 topic pub --once /cube/spawn std_msgs/msg/Empty "{}"
   ros2 launch nero_ctrl piramide.launch.py real:=true prueba_seco:=true z_offset:=0.03   # 1a prueba
@@ -59,9 +60,10 @@ MODE_DEFAULTS = {
     'sensor_offset': ('0.445', '0.445'),
     'cube_speed':    ('0.07', '0.0'),
     'estimator':     ('simple', 'robust'),
-    'dq_max':        ('0.08', '0.03'),
-    'move_speed':    ('0.10', '0.06'),
-    'slow_speed':    ('0.03', '0.02'),
+    'dq_max':        ('0.08', '0.02'),
+    'joint_speed':   ('0.6', '0.2'),
+    'move_speed':    ('0.10', '0.04'),
+    'slow_speed':    ('0.03', '0.015'),
     'close_lead':    ('0.10', '0.15'),
 }
 
@@ -160,6 +162,7 @@ def launch_setup(context, *args, **kwargs):
     node = Node(
         package='nero_ctrl', executable='piramide_node', name='piramide_node', output='screen',
         parameters=[{
+            'figura': arg('figura'),
             'z_mesa': float(mode_arg('z_mesa')),
             'z_offset': float(arg('z_offset')),
             'prueba_seco': arg('prueba_seco') == 'true',
@@ -173,6 +176,7 @@ def launch_setup(context, *args, **kwargs):
             'close_lead': float(mode_arg('close_lead')),
             'follow_close': arg('follow_close') == 'true',
             'dq_max': float(mode_arg('dq_max')),
+            'joint_speed': float(mode_arg('joint_speed')),
             'move_speed': float(mode_arg('move_speed')),
             'slow_speed': float(mode_arg('slow_speed')),
             'estimator': mode_arg('estimator'),
@@ -191,6 +195,8 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('real', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('figura', default_value='piramide', choices=['piramide', 'torre'],
+                              description='Que armar (destinos en piramide_node.FIGURAS)'),
         DeclareLaunchArgument('rviz', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('start_delay', default_value='2.0'),
         # --- geometria ---
@@ -218,10 +224,11 @@ def generate_launch_description():
                               description='A esta distancia se congela la velocidad del cubo'),
         mode_dependent('cube_speed', 'Velocidad nominal de la cinta (m/s); 0 = solo estimada'),
         mode_dependent('close_lead', 's antes de la llegada en que se cierra la pinza'),
-        DeclareLaunchArgument('follow_close', default_value='true', choices=['true', 'false'],
+        DeclareLaunchArgument('follow_close', default_value='false', choices=['true', 'false'],
                               description='Acompanar al cubo mientras cierran los dedos'),
         # --- movimiento ---
         mode_dependent('dq_max', 'Paso maximo por joint y por tick (rad, a 50 Hz)'),
+        mode_dependent('joint_speed', 'Velocidad del movimiento inicial articular (rad/s)'),
         mode_dependent('move_speed', 'Velocidad cartesiana de traslado (m/s)'),
         mode_dependent('slow_speed', 'Velocidad de aproximacion / bajada final (m/s)'),
         # --- estimador / sensor ---

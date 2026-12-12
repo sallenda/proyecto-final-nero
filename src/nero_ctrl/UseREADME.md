@@ -141,9 +141,11 @@ export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
 source install/setup.bash
 
 ros2 launch nero_ctrl piramide.launch.py                      # simulacion (6 cubos de a uno)
+ros2 launch nero_ctrl piramide.launch.py figura:=torre        # torre en vez de piramide
 ros2 launch nero_ctrl piramide.launch.py manual_spawn:=true   # cubos a mano:
 ros2 topic pub --once /cube/spawn std_msgs/msg/Empty "{}"
 python3 src/nero_ctrl/scripts/eval_piramide.py                # error de cada cubo vs destino
+python3 src/nero_ctrl/scripts/eval_piramide.py --figura torre
 
 ros2 launch nero_ctrl piramide.launch.py real:=true           # robot + sensor ultrasonico
 ```
