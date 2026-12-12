@@ -60,10 +60,10 @@ MODE_DEFAULTS = {
     'sensor_offset': ('0.445', '0.445'),
     'cube_speed':    ('0.07', '0.0'),
     'estimator':     ('simple', 'robust'),
-    'dq_max':        ('0.08', '0.03'),
-    'joint_speed':   ('0.6', '0.3'),
-    'move_speed':    ('0.10', '0.06'),
-    'slow_speed':    ('0.03', '0.02'),
+    'dq_max':        ('0.08', '0.02'),
+    'joint_speed':   ('0.6', '0.2'),
+    'move_speed':    ('0.10', '0.04'),
+    'slow_speed':    ('0.03', '0.015'),
     'close_lead':    ('0.10', '0.15'),
 }
 

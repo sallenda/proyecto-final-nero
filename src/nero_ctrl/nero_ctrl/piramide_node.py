@@ -34,6 +34,10 @@ llega en HORIZONTAL desde el lado del robot (approach_offset), a place_clear sob
 posicion final, se baja, se suelta y se retira por el mismo camino. El orden (`orden`) va de
 lejos a cerca para que el camino de llegada nunca pase por un cubo ya puesto.
 
+VUELTA A LA CINTA (despues de soltar): nunca en diagonal. Sube en vertical hasta z_transport
+sobre el inicio de la aproximacion, cruza a esa altura hasta quedar sobre el punto de espera,
+y baja en vertical y lento a p_wait_hi y luego al agarre (no pasa a llevar la cinta).
+
 Estados: INICIO -> A_ESPERA -> ESPERA -> LLEGANDO -> CERRANDO -> LEVANTANDO
          -> A_APROX -> APROXIMANDO -> BAJANDO -> SOLTANDO -> SUBIENDO -> RETIRANDO
          -> A_ESPERA (siguiente cubo) ... -> FIN
@@ -161,10 +165,18 @@ class PiramideNode(Node):
         self.t_close = float(dp('t_close', 0.8).value)
         # --- pinza ---
         self.gripper_open = float(dp('gripper_open', 0.1).value)
-        self.gripper_close = float(dp('gripper_close', 0.0).value)
+        # Ancho comandado al cerrar (m). Menor que el cubo (5 cm) para que apriete, pero no 0:
+        # cierra mas rapido y si no hay cubo queda en este valor (< hold_min -> agarre fallido).
+        self.gripper_close = float(dp('gripper_close', 0.03).value)
         self.gripper_effort = float(dp('gripper_effort', 1.0).value)
         self.check_grasp = bool(dp('check_grasp', True).value)
-        self.hold_min = float(dp('hold_min_width', 0.03).value)
+        # Ancho medido minimo para considerar que hay cubo. Debe quedar ENTRE gripper_close y
+        # el ancho del cubo (con cubo el ancho medido es ~0.05).
+        self.hold_min = float(dp('hold_min_width', 0.04).value)
+        if self.hold_min <= self.gripper_close:
+            self.get_logger().warn(
+                f'hold_min_width ({self.hold_min}) <= gripper_close ({self.gripper_close}): '
+                'no se podra detectar un agarre fallido.')
         self.t_open = float(dp('t_open', 0.8).value)
         # --- movimiento ---
         self.rate = float(dp('rate', 50.0).value)
@@ -383,6 +395,21 @@ class PiramideNode(Node):
         app_start = app_end + self.approach
         return d, place, app_end, app_start
 
+    def _return_to_belt(self, to_grasp=True):
+        """Vuelta segura a la cinta desde el inicio de la aproximacion: sube en VERTICAL hasta
+        z_transport, cruza a esa altura hasta quedar sobre el punto de espera, baja en vertical
+        (lento) hasta p_wait_hi y, si to_grasp, baja lento hasta el agarre. Asi nunca entra en
+        diagonal y bajo hacia la cinta."""
+        _d, _place, _app_end, app_start = self._place_points()
+        z_hi = max(self.z_transport, app_start[2], self.p_wait_hi[2])
+        up = np.array([app_start[0], app_start[1], z_hi])
+        over = np.array([self.p_wait_hi[0], self.p_wait_hi[1], z_hi])
+        self._go(up, speed=self.slow_speed * 2)
+        self.queue.append((over, self.speed))
+        self.queue.append((self.p_wait_hi.copy(), self.slow_speed * 2))
+        if to_grasp:
+            self.queue.append((self.p_grasp.copy(), self.slow_speed))
+
     def _set_gripper(self, width):
         self.width = float(width)
         self._publish_gripper()
@@ -545,6 +572,10 @@ class PiramideNode(Node):
                 self._dry_next()
             return
 
+        if st == 'FIN':
+            self._arrived(now)   # avanza los segmentos pendientes de la vuelta a la cinta
+            return
+
         if st == 'A_ESPERA':
             if self._arrived(now):
                 self.freeze = None
@@ -594,6 +625,18 @@ class PiramideNode(Node):
 
         if st == 'CERRANDO':
             if el >= self.t_close:
+                w = self.gw
+                if self.check_grasp and w is not None and w < self.hold_min:
+                    # Los dedos cerraron sin cubo entre medio: se paso. No se levanta; se abre
+                    # y se vuelve a esperar el siguiente en el mismo punto de agarre.
+                    self.n_fail += 1
+                    self.get_logger().warn(
+                        f'Cubo no agarrado al cerrar (ancho medido {w * 1000:.1f} mm < '
+                        f'{self.hold_min * 1000:.0f} mm): abro y vuelvo a esperar.')
+                    self._set_gripper(self.gripper_open)
+                    self._go(self.p_grasp, speed=self.slow_speed)
+                    self._set_state('A_ESPERA')
+                    return
                 p = self.seg.at(now) if self.seg is not None else self.p_grasp
                 lift = np.array([p[0], p[1], self.z_transport])
                 self._go(lift, speed=self.slow_speed * 2)
@@ -611,7 +654,8 @@ class PiramideNode(Node):
                     f'Agarre fallido (ancho medido {w * 1000 if w is not None else float("nan"):.1f}'
                     f' mm): vuelvo a esperar el siguiente cubo.')
                 self._set_gripper(self.gripper_open)
-                self._go(self.p_wait_hi, self.p_grasp)
+                self._go(self.p_wait_hi, speed=self.slow_speed * 2)
+                self.queue.append((self.p_grasp.copy(), self.slow_speed))
                 self._set_state('A_ESPERA')
                 return
             self.get_logger().info(f'Cubo agarrado (ancho {w * 1000 if w is not None else float("nan"):.1f}'
@@ -660,13 +704,13 @@ class PiramideNode(Node):
             if self._arrived(now):
                 self.get_logger().info(f'*** Cubo {self.k + 1}/{len(self.orden)} colocado en '
                                        f'D{self.orden[self.k]} ***')
+                fin = self.k + 1 >= len(self.orden)
+                self._return_to_belt(to_grasp=not fin)   # usa self.k actual (app_start)
                 self.k += 1
-                if self.k >= len(self.orden):
-                    self._go(self.p_wait_hi)
+                if fin:
                     self._set_state('FIN')
                     self.get_logger().info('Piramide terminada.')
                     return
-                self._go(self.p_wait_hi, self.p_grasp)
                 self._set_state('A_ESPERA')
             return
 
