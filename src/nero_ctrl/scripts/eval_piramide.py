@@ -5,6 +5,7 @@ Lee una vez sim/cubes (mujoco_piramide_bridge.py, base_link) y, para cada destin
 el cubo mas cercano: error de posicion (mm) y giro del cubo (deg, inclinacion y yaw).
 
     python3 src/nero_ctrl/scripts/eval_piramide.py            # z_mesa = -0.013 (simulacion)
+    python3 src/nero_ctrl/scripts/eval_piramide.py --figura torre
     python3 src/nero_ctrl/scripts/eval_piramide.py --z-mesa 0
 """
 
@@ -15,11 +16,12 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseArray
 
-from nero_ctrl.piramide_node import DESTINOS
+from nero_ctrl.piramide_node import FIGURA_DEFAULT, FIGURAS
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--figura', default=FIGURA_DEFAULT, choices=list(FIGURAS))
     ap.add_argument('--z-mesa', type=float, default=-0.013)
     ap.add_argument('--timeout', type=float, default=5.0)
     a = ap.parse_args()
@@ -42,7 +44,7 @@ def main():
         yaw = (yaw + 45.0) % 90.0 - 45.0     # un cubo es simetrico cada 90 deg
         cubes.append((np.array([p.position.x, p.position.y, p.position.z]), tilt, yaw))
     errs = []
-    for i, d in enumerate(DESTINOS):
+    for i, d in enumerate(FIGURAS[a.figura]['destinos']):
         d = np.array(d) + [0.0, 0.0, a.z_mesa]
         c, tilt, yaw = min(cubes, key=lambda c: np.linalg.norm(c[0] - d))
         e = np.linalg.norm(c - d)

@@ -58,16 +58,35 @@ from nero_ctrl.tracking_ik import TrackingIK, rotation_error, rpy_to_matrix
 
 BASE_BODY = 'base_link'
 
-# Centros de los cubos de la piramide [x, y, z] (z sobre la mesa). Numeracion original.
-DESTINOS = [
-    [-0.165, 0.399, 0.135],  # 1: nivel 1
-    [-0.165, 0.400, 0.080],   # 2: nivel 1
-    [-0.165, 0.400, 0.025],  # 3: nivel 1
-    [-0.165, 0.399, 0.190],  # 4: nivel 2
-    [-0.165, 0.499, 0.250],  # 5: nivel 2
-    [-0.165, 0.378, 0.305],  # 6: nivel 3
-]
-ORDEN = [3, 2, 1, 4, 5, 6]
+# Figuras: centros de los cubos [x, y, z] (z sobre la mesa) y orden de colocacion (1-based).
+# Se elige con el parametro 'figura' (launch: figura:=piramide|torre).
+FIGURAS = {
+    'piramide': {
+        'destinos': [
+            [-0.165, 0.370, 0.025],  # 1: nivel 1
+            [-0.165, 0.430, 0.025],  # 2: nivel 1
+            [-0.165, 0.490, 0.025],  # 3: nivel 1
+            [-0.165, 0.460, 0.075],  # 4: nivel 2
+            [-0.165, 0.400, 0.075],  # 5: nivel 2
+            [-0.165, 0.430, 0.125],  # 6: nivel 3
+        ],
+        'orden': [3, 2, 1, 4, 5, 6],   # de lejos a cerca
+    },
+    'torre': {
+        'destinos': [
+            [-0.165, 0.399, 0.135],  # 1: piso 3
+            [-0.165, 0.400, 0.080],  # 2: piso 2
+            [-0.165, 0.400, 0.025],  # 3: piso 1
+            [-0.165, 0.399, 0.190],  # 4: piso 4
+            [-0.165, 0.499, 0.250],  # 5: piso 5
+            [-0.165, 0.378, 0.305],  # 6: piso 6
+        ],
+        'orden': [3, 2, 1, 4, 5, 6],   # de abajo hacia arriba
+    },
+}
+FIGURA_DEFAULT = 'piramide'
+DESTINOS = FIGURAS[FIGURA_DEFAULT]['destinos']
+ORDEN = FIGURAS[FIGURA_DEFAULT]['orden']
 
 def smoothstep(s):
     s = min(max(s, 0.0), 1.0)
@@ -98,11 +117,16 @@ class PiramideNode(Node):
         super().__init__('piramide_node')
         dp = self.declare_parameter
         # --- piramide ---
-        dest = list(dp('destinos', [v for d in DESTINOS for v in d]).value)
+        self.figura = str(dp('figura', FIGURA_DEFAULT).value)
+        if self.figura not in FIGURAS:
+            raise ValueError(f'figura debe ser una de {list(FIGURAS)}, llego {self.figura!r}')
+        fig = FIGURAS[self.figura]
+        # 'destinos' / 'orden' explicitos (lista plana x,y,z,...) reemplazan los de la figura.
+        dest = list(dp('destinos', [v for d in fig['destinos'] for v in d]).value)
         if len(dest) % 3:
             raise ValueError('destinos debe tener 3 valores por cubo')
         self.destinos = np.array(dest, dtype=float).reshape(-1, 3)
-        orden = [int(i) for i in dp('orden', ORDEN).value]
+        orden = [int(i) for i in dp('orden', fig['orden']).value]
         if sorted(orden) != list(range(1, len(self.destinos) + 1)):
             raise ValueError(f'orden debe ser una permutacion de 1..{len(self.destinos)}')
         self.orden = orden
@@ -133,7 +157,7 @@ class PiramideNode(Node):
         self.v_min = float(dp('v_min', 0.01).value)
         self.v_max = float(dp('v_max', 0.25).value)
         self.close_lead = float(dp('close_lead', 0.1).value)
-        self.follow_close = bool(dp('follow_close', True).value)
+        self.follow_close = bool(dp('follow_close', False).value)
         self.t_close = float(dp('t_close', 0.8).value)
         # --- pinza ---
         self.gripper_open = float(dp('gripper_open', 0.1).value)
@@ -219,7 +243,7 @@ class PiramideNode(Node):
         self.create_timer(self.dt, self._tick)
         self._set_state('INICIO')
         self.get_logger().info(
-            f'piramide_node: agarre en {np.round(self.p_grasp, 3).tolist()}, cubo avanza '
+            f'piramide_node: figura {self.figura}, agarre en {np.round(self.p_grasp, 3).tolist()}, cubo avanza '
             f'{np.round(self.u, 2).tolist()}, R fija = Rz({math.degrees(self.tool_yaw):.0f} deg) '
             f'* rpy {np.round(self.rpy, 3).tolist()}, z_mesa = {self.z_mesa:.3f}, '
             f'z_offset = {self.z_offset:.3f}, orden {self.orden}, '
