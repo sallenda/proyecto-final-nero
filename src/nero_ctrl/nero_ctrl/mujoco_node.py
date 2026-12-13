@@ -29,7 +29,7 @@ class MujocoNode(Node):
         self.ready_sent = False
         self.last_command = None
         # This may change if needed
-        self.model_path = os.path.expanduser('~/Projects/iPre_nero/src/models_for_simulation/agilex_nero/scene.xml')
+        self.model_path = os.path.expanduser('~/Projects/proyecto-final-nero/src/models_for_simulation/agilex_nero/scene.xml')
         
         # publishers
         self.publisher_state_ready = self.create_publisher(Bool, '/mujoco_ready', latch_qos)
@@ -80,7 +80,17 @@ class MujocoNode(Node):
         
         # share joint states
         joint_state_msg = JointState()
-        joint_state_msg.position = data.qpos[:7].tolist()
+        joint_state_msg.name = [
+            "joint1",
+            "joint2",
+            "joint3",
+            "joint4",
+            "joint5",
+            "joint6",
+            "joint7",
+            "gripper",
+        ]
+        joint_state_msg.position = data.qpos[:8].tolist()
         self.publisher_joint_state.publish(joint_state_msg)
         
         

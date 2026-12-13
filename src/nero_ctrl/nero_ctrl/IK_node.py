@@ -52,6 +52,11 @@ class InverseKinematicsNodeBodyJacobian(Node):
         #publishers
         self.publisher_state = self.create_publisher(Bool, 'inverse_kinematics_ready', latch_qos)
         self.publisher_result = self.create_publisher(JointState, 'ik/ik_result', latch_qos)
+        self.publisher_simulation_result = self.create_publisher(
+            Float64MultiArray,
+            '/inverse_kinematics_result',
+            10,
+        )
         self.pub_llegue = self.create_publisher(Bool, "llegue", 1)
 
         ik_qos = QoSProfile(depth=10, durability=DurabilityPolicy.VOLATILE)
@@ -172,7 +177,6 @@ class InverseKinematicsNodeBodyJacobian(Node):
         tolerance = 1e-4
         alpha = 0.2 # 0.5
         converged = False
-
         max_step_cartesian = 0.05
         max_step_joint = 0.1
 
@@ -279,6 +283,9 @@ class InverseKinematicsNodeBodyJacobian(Node):
             effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
             result_msg.effort = effort
             self.publisher_result.publish(result_msg)
+            self.publisher_simulation_result.publish(
+                Float64MultiArray(data=data)
+            )
             self.get_logger().info(f"Published inverse kinematics result: {result_msg.position}")
             
             self.robot_data.qpos[:arm_dof_count] = self.current_q[:arm_dof_count]
