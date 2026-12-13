@@ -69,32 +69,32 @@ class Mid(Node):
 
         self.msg_point_home = JointState()
         self.msg_point_home.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_home.position = self.transform_deg2rad_joints([-4.557, -7.231, 1.387, 117.435, -2.903, -2.986, 68.817, 0.0])
+        self.msg_point_home.position = self.transform_deg2rad_joints([-4.5, -7.2, 1.3, 117.4, -2.903, -2.9, 68.8, 0.0])
         self.msg_point_home.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.msg_point_papa_up_open = JointState()
         self.msg_point_papa_up_open.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_papa_up_open.position = self.transform_deg2rad_joints([35.995, 14.698, 18.592, 88.934, -6.709, 31.881, 81.377, 0.0])
+        self.msg_point_papa_up_open.position = self.transform_deg2rad_joints([35.9, 14.6, 18.5, 88.9, -6.7, 31.8, 81.3, 0.0])
         self.msg_point_papa_up_open.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.msg_point_papa_down_open = JointState()
         self.msg_point_papa_down_open.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_papa_down_open.position = self.transform_deg2rad_joints([39.38, 23.883, 19.606, 93.759, -15.557, -35.433, 72.93, 0.0])
+        self.msg_point_papa_down_open.position = self.transform_deg2rad_joints([39.3, 23.8, 19.6, 93.7, -15.5, -35.4, 72.9, 0.0])
         self.msg_point_papa_down_open.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.msg_point_papa_down_closed = JointState()
         self.msg_point_papa_down_closed.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_papa_down_closed.position = self.transform_deg2rad_joints([39.38, 23.883, 19.606, 93.759, -15.557, -35.433, 72.93, 0.1])
+        self.msg_point_papa_down_closed.position = self.transform_deg2rad_joints([39.3, 23.8, 19.6, 93.7, -15.5, -35.4, 72.9, 0.1])
         self.msg_point_papa_down_closed.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.msg_point_papa_up_closed = JointState()
         self.msg_point_papa_up_closed.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_papa_up_closed.position = self.transform_deg2rad_joints([35.995, 14.698, 18.592, 88.934, -6.709, 31.881, 81.377, 0.1])
+        self.msg_point_papa_up_closed.position = self.transform_deg2rad_joints([35.9, 14.6, 18.5, 88.9, -6.7, 31.8, 81.3, 0.1])
         self.msg_point_papa_up_closed.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.msg_point_pre_mano = JointState()
         self.msg_point_pre_mano.name = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "gripper"]
-        self.msg_point_pre_mano.position = self.transform_deg2rad_joints([-4.498, 20.060, 0.102, 76.616, -2.91, -2.974, 76.733, 0.1])
+        self.msg_point_pre_mano.position = self.transform_deg2rad_joints([-4.4, 20.0, 0.1, 76.6, -2.9, -2.9, 76.7, 0.1])
         self.msg_point_pre_mano.effort = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
         self.startup_timer = self.create_timer(4.0, self.send_initial_home)
@@ -179,8 +179,23 @@ class Mid(Node):
         self.check_joint_target_reached()
 
     def cb_llegue(self, msg):
-        if not msg.data or self.active_motion != "ik":
+        if self.active_motion != "ik":
             return
+        if not msg.data:
+            self.get_logger().error(
+                f"IK failed in state '{self.estado}'; aborting the sequence."
+            )
+            if self.ik_settle_timer is not None:
+                self.ik_settle_timer.cancel()
+                self.ik_settle_timer = None
+            self.active_motion = None
+            self.active_joint_target = None
+            self.sequence = []
+            self.sequence_index = 0
+            self.entregando = False
+            self.estado = "home"
+            return
+
         self.get_logger().info("IK calculation completed.")
         self.ik_solver_done = True
         if self.current_joint_positions is None:
@@ -231,7 +246,7 @@ class Mid(Node):
 
         target = self.active_joint_target.copy()
         target[7] = np.clip(target[7], 0.0, 0.05)
-        tolerances = np.array([0.03] * 7 + [0.005])
+        tolerances = np.array([0.09] * 7 + [0.005])
         if np.all(np.abs(self.current_joint_positions - target) <= tolerances):
             self.complete_active_motion()
 
