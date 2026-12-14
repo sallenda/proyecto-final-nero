@@ -63,7 +63,7 @@ MODE_DEFAULTS = {
     'dq_max':        ('0.08', '0.07'),
     'joint_speed':   ('0.6', '0.5'),
     'move_speed':    ('0.10', '0.08'),
-    'slow_speed':    ('0.03', '0.025'),
+    'slow_speed':    ('0.03', '0.02'),
     'close_lead':    ('0.10', '0.12'),
 }
 
