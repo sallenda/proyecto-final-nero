@@ -19,6 +19,7 @@
 	<exec_depend>launch_ros</exec_depend>
 	<exec_depend>ament_index_python</exec_depend>
 	<exec_depend>agx_arm_ctrl</exec_depend>
+	<exec_depend>ai_vision</exec_depend>
 	<exec_depend>rosgraph_msgs</exec_depend>
 
 	<export>
