@@ -158,3 +158,9 @@ ros2 topic pub --once /control/move_j sensor_msgs/msg/JointState \
 
 
 ros2 launch nero_ctrl piramide.launch.py real:=true figura:=torre close_lead:=0.30 intercept_s:=0.10
+
+
+# Actualizar cambios
+cd ~/Projects/proyecto-final-nero
+colcon build --packages-select nero_ctrl --symlink-install
+source install/setup.bash
