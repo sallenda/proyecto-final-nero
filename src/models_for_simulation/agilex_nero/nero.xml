@@ -111,6 +111,7 @@
 
   <contact>
     <exclude body1="base_link" body2="link1"/>
+    <exclude body1="link5" body2="link7"/>
   </contact>
   
   <equality>
