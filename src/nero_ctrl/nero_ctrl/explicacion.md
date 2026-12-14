@@ -6,7 +6,7 @@ ros2 launch nero_ctrl piramide.launch.py 'rviz:=false'
 cd ~/Projects/proyecto-final-nero
 colcon build --packages-select nero_ctrl --symlink-install
 source install/setup.bash
-ros2 launch nero_ctrl piramide.launch.py 'rviz:=false'
+
 
 # Pirámide:
 DESTINOS = [
