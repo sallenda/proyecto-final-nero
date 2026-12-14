@@ -48,6 +48,34 @@ RGB_POINTS_2D = np.array(
     dtype=np.float64,
 )
 
+CALIBRATION_IMAGE_SIZE = (1280, 720)
+
+
+def _validate_frame_dimensions(width: int, height: int, source: str) -> None:
+    if (int(width), int(height)) != CALIBRATION_IMAGE_SIZE:
+        expected_width, expected_height = CALIBRATION_IMAGE_SIZE
+        raise ValueError(
+            f'{source} resolution is {width}x{height}; calibration requires '
+            f'{expected_width}x{expected_height}.'
+        )
+
+
+def _validate_calibration_points(image_points: np.ndarray) -> None:
+    width, height = CALIBRATION_IMAGE_SIZE
+    if image_points.ndim != 2 or image_points.shape[1] != 2:
+        raise ValueError('RGB calibration points must have shape (N, 2).')
+    if not np.all(np.isfinite(image_points)):
+        raise ValueError('RGB calibration points must be finite.')
+    if (
+        np.any(image_points[:, 0] < 0.0)
+        or np.any(image_points[:, 0] >= width)
+        or np.any(image_points[:, 1] < 0.0)
+        or np.any(image_points[:, 1] >= height)
+    ):
+        raise ValueError(
+            f'RGB calibration points must lie inside the {width}x{height} image.'
+        )
+
 
 def _stamp_to_ns(stamp) -> int:
     return int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
@@ -154,6 +182,7 @@ class HandDepthExtractorNode(Node):
             raise ValueError(
                 'robot_points_flat y rgb_points_flat deben definir la misma cantidad de pares (>= 4).'
             )
+        _validate_calibration_points(self.rgb_pts)
 
         self.intrinsics = None  # (fx, fy, cx, cy)
         self.k_mat = None
@@ -161,6 +190,7 @@ class HandDepthExtractorNode(Node):
         self.transform_cam_to_world = None
         self.depth_buffer = deque(maxlen=45)  # (stamp_ns, depth_m)
         self.color_buffer = deque(maxlen=45)  # (stamp_ns, color_bgr)
+        self.dimension_errors_reported: set[str] = set()
 
         self.hand_pub = self.create_publisher(
             PointStamped,
@@ -198,6 +228,13 @@ class HandDepthExtractorNode(Node):
         )
 
     def info_callback(self, msg: CameraInfo):
+        if not self._check_frame_dimensions(
+            'CameraInfo',
+            msg.width,
+            msg.height,
+        ):
+            return
+
         fx = float(msg.k[0])
         fy = float(msg.k[4])
         cx = float(msg.k[2])
@@ -235,8 +272,38 @@ class HandDepthExtractorNode(Node):
                 f'det(R)={np.linalg.det(rot):.4f}).'
             )
 
+    def _check_frame_dimensions(
+        self,
+        source: str,
+        width: int,
+        height: int,
+    ) -> bool:
+        """Log dimension mismatches once and reject those frames."""
+        try:
+            _validate_frame_dimensions(width, height, source)
+        except ValueError as exc:
+            if source not in self.dimension_errors_reported:
+                self.get_logger().error(str(exc))
+                self.dimension_errors_reported.add(source)
+            return False
+        return True
+
     def depth_callback(self, msg: Image):
+        if not self._check_frame_dimensions(
+            'Aligned depth message',
+            msg.width,
+            msg.height,
+        ):
+            return
+
         raw = self.bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
+        if raw.ndim != 2 or not self._check_frame_dimensions(
+            'Decoded aligned depth image',
+            raw.shape[1],
+            raw.shape[0],
+        ):
+            return
+
         if msg.encoding == '16UC1':
             depth_m = raw.astype(np.float64) * 0.001
         elif msg.encoding == '32FC1':
@@ -246,7 +313,21 @@ class HandDepthExtractorNode(Node):
         self.depth_buffer.append((_stamp_to_ns(msg.header.stamp), depth_m))
 
     def color_callback(self, msg: Image):
+        if not self._check_frame_dimensions(
+            'RGB message',
+            msg.width,
+            msg.height,
+        ):
+            return
+
         color_bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
+        if not self._check_frame_dimensions(
+            'Decoded RGB image',
+            color_bgr.shape[1],
+            color_bgr.shape[0],
+        ):
+            return
+
         self.color_buffer.append((_stamp_to_ns(msg.header.stamp), color_bgr))
 
     def _find_closest(self, buffer, target_ns: int):

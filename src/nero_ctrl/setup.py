@@ -34,7 +34,8 @@ setup(
 			'ik_node = nero_ctrl.IK_node:main',
             'mujoco_node = nero_ctrl.mujoco_node:main',
 			'calibration_node = nero_ctrl.calibration_module:main',
-			'mid = nero_ctrl.mid:main'
+			'mid = nero_ctrl.mid:main',
+			'follower = nero_ctrl.follower_node:main'
 		],
 	},
 )

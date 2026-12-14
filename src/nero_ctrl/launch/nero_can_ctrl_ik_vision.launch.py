@@ -25,12 +25,12 @@ def generate_launch_description():
         }.items(),
     )
 
-    vision_pipeline = IncludeLaunchDescription(
+    hand_depth_pipeline = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(
                 ai_vision_share,
                 "launch",
-                "vision_pipeline.launch.py",
+                "hand_depth_pipeline.launch.py",
             )
         )
     )

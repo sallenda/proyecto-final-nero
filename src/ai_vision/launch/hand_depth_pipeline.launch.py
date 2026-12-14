@@ -36,6 +36,8 @@ def generate_launch_description():
         ),
         launch_arguments={
             'align_depth.enable': 'true',
+            'depth_module.depth_profile': '1280,720,30',
+            'rgb_camera.color_profile': '1280,720,30',
         }.items(),
     )
 
