@@ -61,7 +61,7 @@ MODE_DEFAULTS = {
     'cube_speed':    ('0.07', '0.0'),
     'estimator':     ('simple', 'robust'),
     'dq_max':        ('0.08', '0.04'),
-    'joint_speed':   ('0.6', '0.4'),
+    'joint_speed':   ('0.6', '0.41'),
     'move_speed':    ('0.10', '0.08'),
     'slow_speed':    ('0.03', '0.025'),
     'close_lead':    ('0.10', '0.15'),

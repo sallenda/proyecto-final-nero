@@ -83,7 +83,7 @@ ros2 topic pub --once /control/move_j sensor_msgs/msg/JointState \
 
 # En terminal 2: volver a cero:
 ros2 topic pub --once /control/move_j sensor_msgs/msg/JointState \
-  "{name: [joint1, joint2, joint3, joint4, joint5, joint6, joint7, gripper], position: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], effort: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"
+  "{name: [joint1, joint2, joint3, joint4, joint5, joint6, joint7, gripper], position: [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], effort: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"
 
 # En terminal 2: apagar motores:
 ros2 service call /enable_agx_arm std_srvs/srv/SetBool "{data: false}"
@@ -147,6 +147,7 @@ source /opt/ros/jazzy/setup.bash
 export PYTHONPATH=$HOME/mujoco_env/lib/python3.12/site-packages:$PYTHONPATH
 source install/setup.bash
 
+cd ~/Projects/proyecto-final-nero/src/agx_arm_ros/scripts
 bash can_activate.sh
 
 ros2 launch nero_ctrl nero_can_ctrl_ik.launch.py
